@@ -4526,18 +4526,29 @@ def portal_area_switch(request, area):
 
 
 @staff_login_required
-@require_POST
+@require_http_methods(["GET", "POST"])
 def staff_unit_switch(request):
-    from .staff_auth import _can_access_unit
+    from .member_admin import is_placeholder_unit
+    from .staff_auth import _can_access_unit, resolve_staff_unit
 
-    slug = request.POST.get("unit_slug", "").strip()
+    data = request.POST if request.method == "POST" else request.GET
+    slug = (data.get("unit_slug") or "").strip()
     unit = PortalUnit.objects.filter(slug=slug, is_active=True).first()
+    if unit and is_placeholder_unit(unit):
+        unit = None
     if unit and _can_access_unit(request.user, unit):
-        request.session["staff_unit_slug"] = slug
+        request.session["staff_unit_slug"] = unit.slug
+        request.session.modified = True
         messages.success(request, f"Switched to {unit.name}.")
     else:
-        messages.error(request, "Could not switch unit.")
-    next_url = request.POST.get("next") or reverse("portal_staff_page", kwargs={"page": "dashboard"})
+        fallback = resolve_staff_unit(request)
+        if fallback:
+            messages.success(request, f"Opened {fallback.name}.")
+        else:
+            messages.error(request, "Could not switch unit.")
+    next_url = data.get("next") or ""
+    if not next_url.startswith("/portal/staff"):
+        next_url = reverse("portal_staff_page", kwargs={"page": "dashboard"})
     return redirect(next_url)
 
 

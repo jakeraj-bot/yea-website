@@ -225,22 +225,35 @@ def _remember_staff_unit(request, unit):
         return
     if request.session.get("staff_unit_slug") != unit.slug:
         request.session["staff_unit_slug"] = unit.slug
+        request.session.modified = True
+
+
+def _requested_staff_unit_slug(request):
+    """School the staff menu asked for, then the session, then nothing."""
+    posted = ""
+    if request.method == "POST":
+        posted = (request.POST.get("unit_slug") or "").strip()
+    return posted or (request.GET.get("unit_slug") or "").strip() or (
+        request.session.get("staff_unit_slug") or ""
+    ).strip()
 
 
 def resolve_staff_unit(request):
     accessible = staff_accessible_units(request.user)
-    slug = (request.session.get("staff_unit_slug") or "").strip()
+    slug = _requested_staff_unit_slug(request)
     if slug:
         unit = accessible.filter(slug=slug).first()
         if unit:
+            _remember_staff_unit(request, unit)
             return unit
     if portal_preview_mode():
         from .member_admin import is_placeholder_unit
 
         preview = get_unit()
         if preview and not is_placeholder_unit(preview) and accessible.filter(pk=preview.pk).exists():
+            _remember_staff_unit(request, preview)
             return preview
-        unit = accessible.first()
+        unit = accessible.filter(slug=DEFAULT_UNIT_SLUG).first() or accessible.first()
         _remember_staff_unit(request, unit)
         return unit
     account = get_staff_account(request.user)

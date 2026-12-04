@@ -62,10 +62,24 @@ class StaffSkipsPlaceholderUnitTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Today — School 18")
         self.assertNotContains(response, "Today — Main location")
-        self.assertNotContains(response, "No enrolled members yet")
+        self.assertNotContains(response, "No enrolled members")
         html = response.content.decode()
         self.assertNotIn('value="main-location"', html)
+        self.assertIn(">Open<", html)
         self.assertEqual(self.client.session.get("staff_unit_slug"), "school-18")
+
+    @override_settings(PORTAL_PREVIEW_MODE=False)
+    def test_school_menu_open_applies_school_18(self):
+        self._login_staff(unit_slug="main-location")
+        response = self.client.get(
+            reverse("portal_staff_unit_switch"),
+            {"unit_slug": "school-18", "next": "/portal/staff/dashboard/"},
+        )
+        self.assertRedirects(response, "/portal/staff/dashboard/")
+        self.assertEqual(self.client.session.get("staff_unit_slug"), "school-18")
+        dashboard = self.client.get(reverse("portal_staff_page", kwargs={"page": "dashboard"}))
+        self.assertContains(dashboard, "Today — School 18")
+        self.assertNotContains(dashboard, "Today — Main location")
 
     @override_settings(PORTAL_PREVIEW_MODE=False)
     def test_staff_families_list_uses_real_school(self):

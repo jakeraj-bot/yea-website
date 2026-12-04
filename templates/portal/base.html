@@ -77,18 +77,19 @@
       </a>
       <div class="portal-header-meta">
         {% if portal_area == 'staff' %}
-        <span class="portal-badge portal-badge-staff">{{ staff_unit|default:"Your unit" }}</span>
         {% if staff_units|length > 1 %}
-        <form method="post" action="{% url 'portal_staff_unit_switch' %}" class="portal-unit-switch-form">
-          {% csrf_token %}
-          <input type="hidden" name="next" value="{{ request.get_full_path }}">
-          <label class="visually-hidden" for="staff-unit-switch">Unit</label>
+        <form method="get" action="{% url 'portal_staff_unit_switch' %}" class="portal-unit-switch-form">
+          <input type="hidden" name="next" value="{{ request.path }}">
+          <label class="visually-hidden" for="staff-unit-switch">School</label>
           <select id="staff-unit-switch" name="unit_slug" class="portal-select portal-select-sm" onchange="this.form.submit()">
             {% for u in staff_units %}
             <option value="{{ u.slug }}"{% if u.slug == staff_unit_slug %} selected{% endif %}>{{ u.name }}</option>
             {% endfor %}
           </select>
+          <button type="submit" class="btn btn-secondary btn-sm">Open</button>
         </form>
+        {% else %}
+        <span class="portal-badge portal-badge-staff">{{ staff_unit|default:"Your unit" }}</span>
         {% endif %}
         {% if can_open_admin_portal %}
         <a class="btn btn-secondary btn-sm" href="{% url 'portal_area_switch' area='admin' %}">Admin portal</a>
