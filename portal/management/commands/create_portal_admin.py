@@ -30,7 +30,18 @@ class Command(BaseCommand):
             raise CommandError("Password must be at least 8 characters.")
 
         User = get_user_model()
-        unit = PortalUnit.objects.filter(is_active=True).order_by("id").first()
+        from portal.member_admin import is_placeholder_unit
+
+        unit = next(
+            (
+                candidate
+                for candidate in PortalUnit.objects.filter(is_active=True).order_by("id")
+                if not is_placeholder_unit(candidate)
+            ),
+            None,
+        )
+        if not unit:
+            unit = PortalUnit.objects.filter(is_active=True).order_by("id").first()
         if not unit:
             unit = PortalUnit.objects.create(
                 slug="main-location",

@@ -4,7 +4,7 @@ from django.conf import settings
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect
 
-from .attendance_service import get_unit
+from .attendance_service import DEFAULT_UNIT_SLUG, get_unit
 from .demo_data import ADMIN_BILLING_PERMISSIONS, STAFF_BILLING_PERMISSIONS
 from .models import PortalOrgSetting, PortalStaffAccount, PortalUnit
 from .parent_auth import portal_preview_mode
@@ -194,35 +194,64 @@ def staff_account_balance_unit_scope(account, requested_slug=""):
     return units, ""
 
 
+def _real_staff_units(qs):
+    """Drop placeholder sites such as Main location — they have no members."""
+    from .member_admin import PLACEHOLDER_UNIT_SLUGS, is_placeholder_unit
+
+    qs = qs.exclude(slug__in=PLACEHOLDER_UNIT_SLUGS)
+    keep_ids = [unit.pk for unit in qs if not is_placeholder_unit(unit)]
+    return PortalUnit.objects.filter(pk__in=keep_ids, is_active=True).order_by("name")
+
+
 def staff_accessible_units(user):
     account = get_staff_account(user)
     if not account:
         if portal_preview_mode():
-            return PortalUnit.objects.filter(is_active=True).order_by("name")
+            return _real_staff_units(PortalUnit.objects.filter(is_active=True))
         return PortalUnit.objects.none()
     if account.all_units_access or account.role == ROLE_PORTAL_ADMIN or is_program_director(account):
-        return PortalUnit.objects.filter(is_active=True).order_by("name")
+        return _real_staff_units(PortalUnit.objects.filter(is_active=True))
     extra = account.accessible_units.filter(is_active=True)
     if extra.exists():
         unit_ids = list(extra.values_list("pk", flat=True))
         if account.unit_id and account.unit_id not in unit_ids:
             unit_ids.append(account.unit_id)
-        return PortalUnit.objects.filter(pk__in=unit_ids, is_active=True).order_by("name")
-    return PortalUnit.objects.filter(pk=account.unit_id, is_active=True)
+        return _real_staff_units(PortalUnit.objects.filter(pk__in=unit_ids, is_active=True))
+    return _real_staff_units(PortalUnit.objects.filter(pk=account.unit_id, is_active=True))
+
+
+def _remember_staff_unit(request, unit):
+    if not unit:
+        return
+    if request.session.get("staff_unit_slug") != unit.slug:
+        request.session["staff_unit_slug"] = unit.slug
 
 
 def resolve_staff_unit(request):
-    slug = request.session.get("staff_unit_slug")
+    accessible = staff_accessible_units(request.user)
+    slug = (request.session.get("staff_unit_slug") or "").strip()
     if slug:
-        unit = PortalUnit.objects.filter(slug=slug, is_active=True).first()
-        if unit and _can_access_unit(request.user, unit):
+        unit = accessible.filter(slug=slug).first()
+        if unit:
             return unit
     if portal_preview_mode():
-        return get_unit()
+        from .member_admin import is_placeholder_unit
+
+        preview = get_unit()
+        if preview and not is_placeholder_unit(preview) and accessible.filter(pk=preview.pk).exists():
+            return preview
+        unit = accessible.first()
+        _remember_staff_unit(request, unit)
+        return unit
     account = get_staff_account(request.user)
-    if account:
-        return account.unit
-    return None
+    if account and account.unit_id:
+        home = accessible.filter(pk=account.unit_id).first()
+        if home:
+            _remember_staff_unit(request, home)
+            return home
+    unit = accessible.filter(slug=DEFAULT_UNIT_SLUG).first() or accessible.first()
+    _remember_staff_unit(request, unit)
+    return unit
 
 
 def _can_access_unit(user, unit):

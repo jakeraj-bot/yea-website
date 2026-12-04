@@ -17,7 +17,11 @@
 
     {% if portal_live and attendance.summary.enrolled == 0 %}
     <div class="portal-callout card portal-callout-muted">
+      {% if staff_units|length > 1 %}
+      <p>No enrolled members at <strong>{{ staff_unit }}</strong>. This page shows one school at a time. Use the school menu at the top to switch sites.</p>
+      {% else %}
       <p>No enrolled members yet. Families appear here after enrollment — add units and programs in <strong>portal admin</strong>, or have parents apply on the public site.</p>
+      {% endif %}
     </div>
     {% endif %}
 

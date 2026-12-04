@@ -19,7 +19,7 @@ GUIDES = {
             },
             {
                 "title": "Switch units if you work at more than one site",
-                "body": "Use the unit menu in the header. Everything on this page is for the unit that is selected.",
+                "body": "Use the unit menu in the header. Everything on this page is for the unit that is selected. Main location is an empty placeholder — pick the real school (for example School 18) or the families list will look blank even when admin is full.",
             },
         ],
     },
@@ -45,7 +45,7 @@ GUIDES = {
             },
             {
                 "title": "Pick the unit",
-                "body": "Once you are in staff, choose the site from the unit menu in the header if you work at more than one location.",
+                "body": "Once you are in staff, choose the site from the unit menu in the header if you work at more than one location. Main location is not a school roster — switch to School 18 or another real site.",
             },
             {
                 "title": "Come back to admin anytime",
