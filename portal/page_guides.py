@@ -19,7 +19,7 @@ GUIDES = {
             },
             {
                 "title": "Switch units if you work at more than one site",
-                "body": "Use the unit menu in the header. Everything on this page is for the unit that is selected.",
+                "body": "This page is one school at a time. Staff opens a real school automatically (School 18 when that is the program site). Main location is not a roster and is not in the school menu. Use Open next to the school menu if you work at more than one site.",
             },
         ],
     },
@@ -45,7 +45,7 @@ GUIDES = {
             },
             {
                 "title": "Pick the unit",
-                "body": "Once you are in staff, choose the site from the unit menu in the header if you work at more than one location.",
+                "body": "Staff opens a real school on its own (usually School 18). You do not need to change Main location — that label is not a school roster. Use the school menu plus Open only when you work at more than one site.",
             },
             {
                 "title": "Come back to admin anytime",

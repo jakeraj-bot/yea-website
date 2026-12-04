@@ -101,22 +101,24 @@ def child_can_check_out(record_data):
 
 
 def build_roster(unit, program, attendance_date, care="all"):
-    if not unit or not program:
+    if not unit:
         return []
 
     children = filter_children_by_care(
         list(children_for_unit(unit, active_only=True).order_by("name")),
         care,
     )
-    records = {
-        record.child_id: record
-        for record in AttendanceRecord.objects.filter(
-            program=program,
-            date=attendance_date,
-            child__in=children,
-            care__in=attendance_care_values(care),
-        )
-    }
+    records = {}
+    if program:
+        records = {
+            record.child_id: record
+            for record in AttendanceRecord.objects.filter(
+                program=program,
+                date=attendance_date,
+                child__in=children,
+                care__in=attendance_care_values(care),
+            )
+        }
 
     roster = []
     for child in children:

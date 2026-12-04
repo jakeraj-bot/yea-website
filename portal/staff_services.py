@@ -380,8 +380,8 @@ def emergency_contact_report_for_units(units=None):
 
 def build_dashboard_live(unit, program):
     today = timezone.localdate()
-    roster = build_roster(unit, program, today) if unit and program else []
-    session = build_session_context(unit, program, today, roster) if unit and program else {}
+    roster = build_roster(unit, program, today) if unit else []
+    session = build_session_context(unit, program, today, roster) if unit else {}
     apps = applications_for_staff(unit) if unit else []
     open_apps = [a for a in apps if a.get("status") in ("Under review", "Pending documents", "Waitlist")]
     from .family_list import overdue_active_children_summary
