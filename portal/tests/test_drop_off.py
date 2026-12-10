@@ -166,7 +166,7 @@ class DropOffProgramTests(TestCase):
             reverse("portal_parent_page", kwargs={"page": "drop-off"}),
             {"date": care_date.isoformat()},
         )
-        self.assertContains(parent_page, "We have these requests")
+        self.assertContains(parent_page, "Your requests")
         self.assertContains(parent_page, "Jordan Jacobs")
 
         self._login(self.staff_user, "staff")

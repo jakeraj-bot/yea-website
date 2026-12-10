@@ -3,6 +3,30 @@ from pathlib import Path
 from django.test import SimpleTestCase
 
 
+def _media_query_bodies(css, query):
+    """Return the body of every @media (query) { ... } block, nested braces included."""
+    marker = f"@media ({query})"
+    bodies = []
+    start = 0
+    while True:
+        index = css.find(marker, start)
+        if index < 0:
+            return bodies
+        brace = css.find("{", index)
+        if brace < 0:
+            return bodies
+        depth = 1
+        cursor = brace + 1
+        while cursor < len(css) and depth:
+            if css[cursor] == "{":
+                depth += 1
+            elif css[cursor] == "}":
+                depth -= 1
+            cursor += 1
+        bodies.append(css[brace + 1 : cursor - 1])
+        start = cursor
+
+
 class MobileCssTests(SimpleTestCase):
     def test_site_css_phone_rules_live_inside_media_queries(self):
         css = Path("static/css/site.css").read_text()
@@ -23,7 +47,8 @@ class MobileCssTests(SimpleTestCase):
         desktop = css.split("@media (max-width: 640px)")[0]
         self.assertIn("grid-template-columns: repeat(2, minmax(0, 1fr))", desktop)
         self.assertIn(".portal-reports-grid", desktop)
-        phone = css.split("@media (max-width: 640px)")[-1]
+        phone = "\n".join(_media_query_bodies(css, "max-width: 640px"))
+        self.assertTrue(phone)
         self.assertIn("font-size: 16px", phone)
         self.assertIn(".portal-table-wrap", phone)
         self.assertIn("overflow-x: auto", phone)

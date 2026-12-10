@@ -337,9 +337,9 @@ class PortalCollapsePageTests(TestCase):
             "Emails sent",
         ):
             self.assertIn(f"<h2>{heading}</h2>", html)
-        self.assertEqual(html.count("data-collapse-open"), 2)
-        self.assertIn("<h2>Compose</h2>", html.split("data-collapse-open")[1])
-        self.assertIn("<h2>Recipients</h2>", html.split("data-collapse-open")[2])
+        self.assertEqual(html.count("data-collapse-open"), 6)
+        self.assertRegex(html, r'data-collapse-open>\s*<h2>Compose</h2>')
+        self.assertRegex(html, r'data-collapse-open>\s*<h2>Recipients</h2>')
         self.assertContains(page, "How to email parents")
         self.assertContains(page, "Collapse sections")
         self.assertContains(page, 'name="action" value="send_parent_emails"')

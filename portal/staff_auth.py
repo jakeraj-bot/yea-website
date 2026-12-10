@@ -265,19 +265,18 @@ def _remember_staff_unit(request, unit):
         request.session.modified = True
 
 
-def _requested_staff_unit_slug(request):
+def _requested_staff_unit_slug(request, *, allow_posted_slug=True):
     """School the staff menu asked for, then the session, then nothing."""
     posted = ""
-    if request.method == "POST":
+    if allow_posted_slug and request.method == "POST":
         posted = (request.POST.get("unit_slug") or "").strip()
-    return posted or (request.GET.get("unit_slug") or "").strip() or (
-        request.session.get("staff_unit_slug") or ""
-    ).strip()
+    get_slug = (request.GET.get("unit_slug") or "").strip() if allow_posted_slug else ""
+    return posted or get_slug or (request.session.get("staff_unit_slug") or "").strip()
 
 
-def resolve_staff_unit(request):
+def resolve_staff_unit(request, *, allow_posted_slug=True):
     accessible = staff_accessible_units(request.user)
-    slug = _requested_staff_unit_slug(request)
+    slug = _requested_staff_unit_slug(request, allow_posted_slug=allow_posted_slug)
     if slug:
         unit = accessible.filter(slug=slug).first()
         if unit:

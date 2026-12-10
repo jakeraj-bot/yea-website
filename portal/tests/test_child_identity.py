@@ -12,6 +12,10 @@ class ChildNameMatchTests(SimpleTestCase):
         self.assertFalse(child_names_match("Danuska Rivera", "Danuska Lee"))
         self.assertFalse(child_names_match("Ada Rivera", "Ben Rivera"))
 
+    def test_siblings_sharing_a_placeholder_first_token_are_not_merged(self):
+        self.assertFalse(child_names_match("Child A Rivera", "Child C Rivera"))
+        self.assertFalse(child_names_match("Child B Rivera", "Child A Rivera"))
+
     def test_collection_helper(self):
         self.assertTrue(
             child_name_in_collection(
