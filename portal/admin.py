@@ -226,7 +226,19 @@ class PortalAIRequestAdmin(admin.ModelAdmin):
         "cancelled_at",
         "reversed_at",
         "stale",
+        "applied_fields",
     )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        from .ai_assistant import can_approve_ai_requests
+
+        return can_approve_ai_requests(request.user)
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -253,6 +265,11 @@ class PortalAIAuditEventAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    def has_view_permission(self, request, obj=None):
+        from .ai_assistant import can_approve_ai_requests
+
+        return can_approve_ai_requests(request.user)
+
     def has_change_permission(self, request, obj=None):
         return False
 
@@ -262,6 +279,7 @@ class PortalAIAuditEventAdmin(admin.ModelAdmin):
 
 @admin.register(PortalOrgSetting)
 class PortalOrgSettingAdmin(admin.ModelAdmin):
+    exclude = ("ai_approver", "ai_assistant_user")
     list_display = (
         "program_director_can_see_billing",
         "practice_parent_enabled",

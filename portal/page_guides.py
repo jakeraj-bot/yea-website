@@ -15,7 +15,11 @@ GUIDES = {
             },
             {
                 "title": "Before a change runs",
-                "body": "Open the request. Check original vs proposed values, the reason, and the impact note. If the record changed, it must be reviewed again. Approve and run only the specific action on that request.",
+                "body": "Open the request. Check original vs proposed values, the reason, and the impact note. If the record changed, it must be reviewed again. Approve and run only the specific action on that request. Attendance, billing, tasks, and schedules stay at Approved – Manual Action Required until you complete them in the existing screens.",
+            },
+            {
+                "title": "Who can change the approver",
+                "body": "The approver is set only with create_ai_assistant --approver. Portal screens and ordinary Django admin forms cannot change it. A person with Django shell or database superuser access could still change it; that is infrastructure access, not an application role.",
             },
         ],
     },

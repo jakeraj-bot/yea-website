@@ -831,12 +831,28 @@ def _portal_context(area, page_title, **extra):
         context["can_manage_outside_programs"] = False
         context["can_add_charge"] = False
         context["can_see_billing"] = True
+        context["show_attendance_medical_link"] = False
+        context["hide_medical_for_ai"] = True
     if area == "staff":
         context.setdefault("can_see_billing", True)
         context.setdefault("can_delete_attendance", False)
     if "portal_back_fallback" not in context:
         pay_query = context.get("parent_pay_query", "")
         context["portal_back_fallback"] = _portal_back_fallback(area, pay_query)
+    return _restrict_ai_page_context(extra.get("request"), context)
+
+
+def _restrict_ai_page_context(request, context):
+    from .ai_assistant import is_ai_assistant_user
+
+    if request is None or not is_ai_assistant_user(getattr(request, "user", None)):
+        return context
+    context["show_attendance_medical_link"] = False
+    context["hide_medical_for_ai"] = True
+    context["show_checkin_panel"] = False
+    context["show_bulk_checkin_panel"] = False
+    context["show_checkout_panel"] = False
+    context["show_bulk_checkout_panel"] = False
     return context
 
 
@@ -2041,6 +2057,10 @@ def parent_tax_statement_print(request):
 @staff_login_required
 @require_GET
 def staff_page(request, page):
+    from .ai_assistant import AI_STAFF_PAGE_ALLOW, is_ai_assistant_user
+
+    if is_ai_assistant_user(request.user) and page not in AI_STAFF_PAGE_ALLOW:
+        return HttpResponseForbidden("This record is not available to the AI assistant.")
     templates = {
         "dashboard": "portal/staff/dashboard.html",
         "programs": "portal/staff/programs.html",
@@ -2255,7 +2275,7 @@ def staff_page(request, page):
         program = get_active_program(unit) if unit else None
         context["active_program"] = program.name if program else ATTENDANCE_SESSION["program"]
         context["today"] = date.today().isoformat()
-    return render(request, template, context)
+    return render(request, template, _restrict_ai_page_context(request, context))
 
 
 @staff_login_required
@@ -2378,6 +2398,10 @@ def staff_member_policies_print(request):
 @staff_login_required
 @require_GET
 def staff_medical_report(request):
+    from .ai_assistant import is_ai_assistant_user
+
+    if is_ai_assistant_user(request.user):
+        return HttpResponseForbidden("This record is not available to the AI assistant.")
     unit = _staff_unit(request) if _portal_data_live() else None
     if unit:
         from .staff_services import build_medical_report_rows, medical_report_meta
@@ -3263,7 +3287,10 @@ def admin_data_report(request, report_slug):
     from django.http import HttpResponse
 
     from .admin_reports import ADMIN_DATA_REPORTS, build_admin_report
+    from .ai_assistant import AI_ALLOWED_REPORT_SLUGS, is_ai_assistant_user
 
+    if is_ai_assistant_user(request.user) and report_slug not in AI_ALLOWED_REPORT_SLUGS:
+        return HttpResponseForbidden("This record is not available to the AI assistant.")
     if report_slug not in ADMIN_DATA_REPORTS:
         return render(request, "portal/404.html", status=404)
     filters = {key: request.GET.get(key, "").strip() for key in ("q", "school", "billing", "plan", "unit", "entry_type", "agency", "fund", "status", "start", "end", "grade", "program", "four_cs", "agency_status", "owes", "unfinished")}
@@ -3971,6 +3998,10 @@ def staff_inactive_children_report(request):
 @staff_login_required
 @require_GET
 def staff_family_detail(request, family_slug):
+    from .ai_assistant import is_ai_assistant_user
+
+    if is_ai_assistant_user(request.user):
+        return HttpResponseForbidden("This record is not available to the AI assistant.")
     unit = _staff_unit(request)
     profile = _staff_family_profile(family_slug, unit=unit)
     if not profile:
@@ -4023,6 +4054,10 @@ def admin_family_email(request, family_slug):
 @require_GET
 @admin_login_required
 def admin_family_detail(request, family_slug):
+    from .ai_assistant import is_ai_assistant_user
+
+    if is_ai_assistant_user(request.user):
+        return HttpResponseForbidden("This record is not available to the AI assistant.")
     context = _family_hub_context(
         request,
         "admin",
@@ -4702,6 +4737,10 @@ def staff_agency_copay_export(request):
 @require_GET
 @admin_login_required
 def admin_page(request, page):
+    from .ai_assistant import AI_ADMIN_PAGE_ALLOW, is_ai_assistant_user
+
+    if is_ai_assistant_user(request.user) and page not in AI_ADMIN_PAGE_ALLOW:
+        return HttpResponseForbidden("This record is not available to the AI assistant.")
     templates = {
         "dashboard": "portal/admin/dashboard.html",
         "units": "portal/admin/units.html",
@@ -5317,7 +5356,7 @@ def admin_page(request, page):
         context.update(activity_page_context(request, area="admin"))
         context["page_title"] = "Activity"
         context["page_guide_key"] = "activity"
-    return render(request, template, _finalize_admin_context(request, context))
+    return render(request, template, _finalize_admin_context(request, _restrict_ai_page_context(request, context)))
 
 
 @require_GET

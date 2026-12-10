@@ -29,8 +29,14 @@ def _alerts_for_child(child_name, family_slug=None):
     return alerts
 
 
-@register.inclusion_tag("portal/staff/includes/medical_badges.html")
-def medical_badges(child_name, size="md", family_slug=None):
+@register.inclusion_tag("portal/staff/includes/medical_badges.html", takes_context=True)
+def medical_badges(context, child_name, size="md", family_slug=None):
+    from portal.ai_assistant import is_ai_assistant_user
+
+    request = context.get("request")
+    user = getattr(request, "user", None) if request is not None else None
+    if is_ai_assistant_user(user):
+        return {"alerts": [], "size": size}
     return {
         "alerts": _alerts_for_child(child_name, family_slug),
         "size": size,
@@ -41,9 +47,27 @@ def medical_badges(child_name, size="md", family_slug=None):
 def child_medical_card(context, child_name, child=None):
     from portal.staff_services import get_medical_data_for_child
 
+    from portal.ai_assistant import is_ai_assistant_user
+
     child = child or {}
     family_slug = child.get("family_slug") if isinstance(child, dict) else None
     family_slug = family_slug or context.get("family_slug")
+    request = context.get("request")
+    user = getattr(request, "user", None) if request is not None else None
+    if is_ai_assistant_user(user):
+        return {
+            "child_name": child_name,
+            "child": child,
+            "alerts": [],
+            "medical": {"alerts": [], "allergies": "", "action_plan": "", "staff_notes": ""},
+            "request": request,
+            "csrf_token": context.get("csrf_token"),
+            "school_options": context.get("school_options", []),
+            "portal_live": context.get("portal_live"),
+            "portal_area": context.get("portal_area"),
+            "family_slug": family_slug,
+            "family_id": context.get("family_id"),
+        }
     medical = child.get("medical") if isinstance(child, dict) else None
     medical = medical or get_medical_data_for_child(child_name, family_slug)
     return {

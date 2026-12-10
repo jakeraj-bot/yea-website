@@ -26,6 +26,7 @@
         <dt>Reviewed</dt><dd>{% if ai_request.reviewed_at %}{{ ai_request.reviewed_at }} by {{ ai_request.reviewed_by }}{% else %}—{% endif %}</dd>
         <dt>Review note</dt><dd>{{ ai_request.review_note|default:"—" }}</dd>
         <dt>Executed</dt><dd>{{ ai_request.executed_at|default:"—" }}</dd>
+        <dt>Fields changed</dt><dd>{{ ai_request.applied_fields|default:"—" }}</dd>
         <dt>Execution error</dt><dd>{{ ai_request.execution_error|default:"—" }}</dd>
       </dl>
     </section>

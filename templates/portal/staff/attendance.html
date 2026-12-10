@@ -302,7 +302,9 @@
       {% if show_dev_hints and not attendance_live %}— preview mode (screen only). Set <code>PORTAL_PREVIEW_MODE=False</code> for live mode.{% endif %}
     </p>
 
+    {% if not hide_medical_for_ai %}
     {% include "portal/staff/includes/medical_legend.html" %}
+    {% endif %}
 
     <div class="portal-table-wrap">
       <table class="portal-table portal-attendance-table" id="attendance-table">

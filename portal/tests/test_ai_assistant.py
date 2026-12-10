@@ -1,11 +1,37 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from portal.ai_assistant import ROLE_AI_ASSISTANT, can_approve_ai_requests, is_ai_assistant_user, submit_ai_request
-from portal.models import PortalAIAuditEvent, PortalAIRequest, PortalOrgSetting, PortalStaffAccount, PortalUnit
+from portal.ai_assistant import (
+    ROLE_AI_ASSISTANT,
+    can_approve_ai_requests,
+    is_ai_assistant_user,
+    redact_text,
+    submit_ai_request,
+)
+from portal.models import (
+    PortalAIAuditEvent,
+    PortalAIRequest,
+    PortalFamily,
+    PortalOrgSetting,
+    PortalStaffAccount,
+    PortalUnit,
+)
 from portal.staff_auth import PORTAL_AUTH_SESSION_KEY, is_portal_admin
+
+
+AI_PASSWORD = "YEA-Queue-Review-9kP2!"
+
+
+def _create_ai_assistant(approver="yeaadmin", password=AI_PASSWORD):
+    with patch(
+        "portal.management.commands.create_ai_assistant.getpass",
+        side_effect=[password, password],
+    ):
+        call_command("create_ai_assistant", "--approver", approver)
 
 
 @override_settings(PORTAL_PREVIEW_MODE=False)
@@ -27,18 +53,17 @@ class AIAssistantTests(TestCase):
             all_units_access=True,
             is_active=True,
         )
-        call_command(
-            "create_ai_assistant",
-            "--password",
-            "AiAssistantPass123!",
-            "--approver",
-            "yeaadmin",
-        )
+        _create_ai_assistant()
         self.ai_user = get_user_model().objects.get(username="admin:yea-ai")
         self.ai_account = self.ai_user.portal_staff_account
-        setting = PortalOrgSetting.load()
-        setting.ai_approver = self.admin_user
-        setting.save(update_fields=["ai_approver"])
+        self.family = PortalFamily.objects.create(
+            unit=self.unit,
+            slug="test-family",
+            name="Test Family",
+            primary_contact="Parent One",
+            status="Active",
+            program_label="After-School",
+        )
 
     def _login(self, user, area="admin"):
         self.client.force_login(user)
@@ -67,12 +92,22 @@ class AIAssistantTests(TestCase):
         self.assertEqual(compliance.status_code, 403)
         permissions = self.client.get(reverse("portal_admin_page", kwargs={"page": "billing-permissions"}))
         self.assertEqual(permissions.status_code, 403)
+        stripe_report = self.client.get(reverse("portal_admin_data_report", kwargs={"report_slug": "stripe-settlement"}))
+        self.assertEqual(stripe_report.status_code, 403)
+        profile = self.client.get(reverse("portal_admin_family_detail", kwargs={"family_slug": self.family.slug}))
+        self.assertEqual(profile.status_code, 403)
 
     def test_ai_cannot_post_staff_or_billing_changes(self):
         self._login(self.ai_user)
-        response = self.client.post(reverse("portal_admin_page", kwargs={"page": "staff"}), {"name": "x"})
-        self.assertNotEqual(response.status_code, 500)
-        self.assertEqual(self.client.get(reverse("portal_ai_assistant")).status_code, 200)
+        before = PortalStaffAccount.objects.count()
+        response = self.client.post(reverse("portal_admin_staff_invite"), {"name": "x", "email": "x@example.com", "role": "Unit staff"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(PortalStaffAccount.objects.count(), before)
+        billing = self.client.post(
+            reverse("portal_admin_family_billing", kwargs={"family_slug": self.family.slug}),
+            {"amount": "1"},
+        )
+        self.assertEqual(billing.status_code, 403)
 
     def test_ai_cannot_approve_own_request(self):
         self._login(self.ai_user)
@@ -113,8 +148,28 @@ class AIAssistantTests(TestCase):
             {"action": "approve"},
         )
         self.assertEqual(response.status_code, 403)
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_PENDING)
 
-    def test_jakera_can_approve_recommendation(self):
+    def test_ordinary_save_cannot_change_ai_approver(self):
+        User = get_user_model()
+        other = User.objects.create_user(username="admin:other", password="OtherPass123456")
+        PortalStaffAccount.objects.create(
+            user=other,
+            unit=self.unit,
+            display_name="Other Admin",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=True,
+        )
+        setting = PortalOrgSetting.load()
+        original = setting.ai_approver_id
+        setting.ai_approver = other
+        setting.save()
+        setting.refresh_from_db()
+        self.assertEqual(setting.ai_approver_id, original)
+
+    def test_jakera_recommendation_is_recorded_not_executed(self):
         row, _ = submit_ai_request(
             self.ai_user,
             category=PortalAIRequest.CATEGORY_RECOMMENDATION,
@@ -127,9 +182,89 @@ class AIAssistantTests(TestCase):
         )
         self.assertEqual(response.status_code, 302)
         row.refresh_from_db()
-        self.assertEqual(row.status, PortalAIRequest.STATUS_EXECUTED)
+        self.assertEqual(row.status, PortalAIRequest.STATUS_RECORDED)
         self.assertEqual(row.reviewed_by, self.admin_user)
-        self.assertTrue(PortalAIAuditEvent.objects.filter(event_type="request_executed").exists())
+        self.assertTrue(PortalAIAuditEvent.objects.filter(event_type="request_recorded").exists())
+
+    def test_task_approval_is_manual_action_required(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="Follow up with a family",
+        )
+        self._login(self.admin_user)
+        self.client.post(
+            reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
+            {"action": "approve"},
+        )
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_MANUAL)
+
+    def test_duplicate_approval_does_not_execute_twice(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_ENROLLMENT,
+            proposed_action="Update contact",
+            object_type="family",
+            object_id=str(self.family.pk),
+            proposed_payload={"primary_contact": "Parent Two"},
+        )
+        self._login(self.admin_user)
+        url = reverse("portal_ai_request_review", kwargs={"public_id": row.public_id})
+        first = self.client.post(url, {"action": "approve"})
+        second = self.client.post(url, {"action": "approve"})
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_EXECUTED)
+        self.family.refresh_from_db()
+        self.assertEqual(self.family.primary_contact, "Parent Two")
+
+    def test_stale_record_requires_review_again(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_ENROLLMENT,
+            proposed_action="Update contact",
+            object_type="family",
+            object_id=str(self.family.pk),
+            proposed_payload={"primary_contact": "Parent Two"},
+        )
+        self.family.primary_contact = "Changed Later"
+        self.family.save(update_fields=["primary_contact"])
+        self._login(self.admin_user)
+        self.client.post(
+            reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
+            {"action": "approve"},
+        )
+        row.refresh_from_db()
+        self.assertTrue(row.stale)
+        self.assertEqual(row.status, PortalAIRequest.STATUS_PENDING)
+        self.family.refresh_from_db()
+        self.assertEqual(self.family.primary_contact, "Changed Later")
+
+    def test_reversal_skips_later_legitimate_changes(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_ENROLLMENT,
+            proposed_action="Update contact",
+            object_type="family",
+            object_id=str(self.family.pk),
+            proposed_payload={"primary_contact": "Parent Two"},
+        )
+        self._login(self.admin_user)
+        self.client.post(
+            reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
+            {"action": "approve"},
+        )
+        self.family.refresh_from_db()
+        self.family.primary_contact = "Parent Three"
+        self.family.save(update_fields=["primary_contact"])
+        response = self.client.post(reverse("portal_ai_request_reverse", kwargs={"public_id": row.public_id}))
+        self.assertEqual(response.status_code, 302)
+        row.refresh_from_db()
+        self.family.refresh_from_db()
+        self.assertNotEqual(row.status, PortalAIRequest.STATUS_REVERSED)
+        self.assertEqual(self.family.primary_contact, "Parent Three")
 
     def test_duplicate_key_does_not_create_second_pending_row(self):
         first, created = submit_ai_request(
@@ -148,13 +283,43 @@ class AIAssistantTests(TestCase):
         self.assertFalse(created_again)
         self.assertEqual(first.pk, second.pk)
 
-    def test_audit_events_cannot_be_deleted_by_ai(self):
+    def test_communication_rejects_invalid_recipients(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_COMMUNICATION,
+            proposed_action="Email parents",
+            proposed_payload={"recipients": "not-an-email", "body": "Hello", "subject": "Hi"},
+        )
+        self._login(self.admin_user)
+        self.client.post(
+            reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
+            {"action": "approve"},
+        )
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_FAILED)
+
+    def test_sensitive_text_is_redacted(self):
+        self.assertIn("[redacted]", redact_text("SSN 123-45-6789"))
+        self.assertIn("[redacted]", redact_text("4111 1111 1111 1111"))
+
+    def test_audit_events_cannot_be_deleted_or_bulk_updated(self):
         event = PortalAIAuditEvent.objects.create(event_type="test", details="keep")
         with self.assertRaises(PermissionError):
             event.delete()
         event.details = "changed"
         with self.assertRaises(PermissionError):
             event.save()
+        with self.assertRaises(PermissionError):
+            PortalAIAuditEvent.objects.all().delete()
+        with self.assertRaises(PermissionError):
+            PortalAIAuditEvent.objects.all().update(details="x")
+
+    def test_ai_cannot_see_audit_log(self):
+        PortalAIAuditEvent.objects.create(event_type="secret", details="keep")
+        self._login(self.ai_user)
+        response = self.client.get(reverse("portal_ai_assistant"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "secret")
 
     def test_suspend_blocks_login_area(self):
         self.ai_account.ai_suspended = True
@@ -175,3 +340,215 @@ class AIAssistantTests(TestCase):
             submit_ai_request(self.ai_user, category="payment", proposed_action="Charge a card")
         with self.assertRaises(ValueError):
             submit_ai_request(self.ai_user, category="refund", proposed_action="Issue a refund")
+
+    def test_create_command_requires_approver_and_hidden_password(self):
+        with self.assertRaises(CommandError):
+            call_command("create_ai_assistant")
+
+    def test_create_command_refuses_to_convert_existing_staff(self):
+        User = get_user_model()
+        User.objects.create_user(username="admin:regular", password="RegularPass123456")
+        PortalStaffAccount.objects.create(
+            user=User.objects.get(username="admin:regular"),
+            unit=self.unit,
+            display_name="Regular",
+            role="Unit staff",
+            is_active=True,
+        )
+        with patch(
+            "portal.management.commands.create_ai_assistant.getpass",
+            side_effect=[AI_PASSWORD, AI_PASSWORD],
+        ):
+            with self.assertRaises(CommandError):
+                call_command("create_ai_assistant", "--approver", "yeaadmin", "--username", "regular")
+
+    def test_parent_staff_admin_logins_still_work(self):
+        User = get_user_model()
+        parent = User.objects.create_user(username="parent:test", password="ParentPass123456")
+        from portal.models import PortalParentAccount
+
+        PortalParentAccount.objects.create(user=parent, family=self.family)
+        staff = User.objects.create_user(username="staff:unit18", password="StaffPass123456")
+        PortalStaffAccount.objects.create(
+            user=staff,
+            unit=self.unit,
+            display_name="Unit Staff",
+            role="Unit director",
+            is_active=True,
+        )
+        self._login(parent, "parent")
+        self.assertEqual(self.client.get(reverse("portal_parent_page", kwargs={"page": "dashboard"})).status_code, 200)
+        self._login(staff, "staff")
+        self.assertEqual(self.client.get(reverse("portal_staff_page", kwargs={"page": "dashboard"})).status_code, 200)
+        self._login(self.admin_user, "admin")
+        self.assertEqual(self.client.get(reverse("portal_admin_page", kwargs={"page": "dashboard"})).status_code, 200)
+        self.assertEqual(self.client.get(reverse("portal_admin_page", kwargs={"page": "staff-compliance"})).status_code, 200)
+
+    def test_create_command_refuses_existing_regular_user(self):
+        User = get_user_model()
+        User.objects.create_user(username="admin:plain", password="PlainPass123456")
+        with patch(
+            "portal.management.commands.create_ai_assistant.getpass",
+            side_effect=[AI_PASSWORD, AI_PASSWORD],
+        ):
+            with self.assertRaises(CommandError):
+                call_command("create_ai_assistant", "--approver", "yeaadmin", "--username", "plain")
+        self.assertFalse(PortalStaffAccount.objects.filter(user__username="admin:plain", is_ai_account=True).exists())
+
+    def test_create_command_requires_matching_django_password(self):
+        with patch(
+            "portal.management.commands.create_ai_assistant.getpass",
+            side_effect=["short", "short"],
+        ):
+            with self.assertRaises(CommandError):
+                call_command("create_ai_assistant", "--approver", "yeaadmin", "--username", "yea-ai-weak")
+        self.assertFalse(get_user_model().objects.filter(username="admin:yea-ai-weak").exists())
+        with patch(
+            "portal.management.commands.create_ai_assistant.getpass",
+            side_effect=[AI_PASSWORD, "Different-Queue-9kP2!"],
+        ):
+            with self.assertRaises(CommandError):
+                call_command("create_ai_assistant", "--approver", "yeaadmin", "--username", "yea-ai-mismatch")
+        self.assertFalse(get_user_model().objects.filter(username="admin:yea-ai-mismatch").exists())
+
+    def test_create_command_validates_approver_before_creating(self):
+        before = get_user_model().objects.count()
+        with patch(
+            "portal.management.commands.create_ai_assistant.getpass",
+            side_effect=[AI_PASSWORD, AI_PASSWORD],
+        ):
+            with self.assertRaises(CommandError):
+                call_command("create_ai_assistant", "--approver", "missing-approver", "--username", "yea-ai-new")
+        self.assertEqual(get_user_model().objects.count(), before)
+        self.assertFalse(get_user_model().objects.filter(username="admin:yea-ai-new").exists())
+
+    def test_org_setting_queryset_cannot_reassign_approver(self):
+        User = get_user_model()
+        other = User.objects.create_user(username="admin:intruder", password="OtherPass123456")
+        original = PortalOrgSetting.load().ai_approver_id
+        PortalOrgSetting.objects.all().update(ai_approver=other, practice_parent_enabled=True)
+        setting = PortalOrgSetting.load()
+        self.assertEqual(setting.ai_approver_id, original)
+
+    def test_direct_urls_and_alternate_endpoints_are_denied(self):
+        self._login(self.ai_user)
+        blocked = [
+            reverse("portal_admin_family_email", kwargs={"family_slug": self.family.slug}),
+            reverse("portal_admin_family_notes", kwargs={"family_slug": self.family.slug}),
+            reverse("portal_admin_family_pickup", kwargs={"family_slug": self.family.slug}),
+            reverse("portal_staff_medical_report"),
+            reverse("portal_admin_data_report", kwargs={"report_slug": "stripe-settlement"}) + "?format=csv",
+            "/admin/",
+            reverse("portal_parent_page", kwargs={"page": "dashboard"}),
+            reverse("portal_staff_unit_switch") + "?unit_slug=school-18",
+            reverse("portal_admin_page", kwargs={"page": "staff"}),
+            reverse("portal_admin_page", kwargs={"page": "email-settings"}),
+        ]
+        for url in blocked:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 403, url)
+
+    def test_blocked_writes_leave_database_unchanged(self):
+        from portal.models import AttendanceRecord, PortalFamilyNote
+
+        notes_before = PortalFamilyNote.objects.count()
+        attendance_before = AttendanceRecord.objects.count()
+        contact = self.family.primary_contact
+        self._login(self.ai_user)
+        self.assertEqual(
+            self.client.post(
+                reverse("portal_staff_attendance_checkin"),
+                {"child_name": "Test Child", "date": "2026-12-10"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("portal_admin_family_note_add", kwargs={"family_slug": self.family.slug}),
+                {"body": "secret note"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("portal_ai_request_review", kwargs={"public_id": "YEA-AI-000001"}),
+                {"action": "approve"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(PortalFamilyNote.objects.count(), notes_before)
+        self.assertEqual(AttendanceRecord.objects.count(), attendance_before)
+        self.family.refresh_from_db()
+        self.assertEqual(self.family.primary_contact, contact)
+
+    def test_attendance_page_does_not_expose_medical_report(self):
+        self._login(self.ai_user)
+        response = self.client.get(reverse("portal_admin_page", kwargs={"page": "attendance"}))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Medical report (PDF)")
+        self.assertNotContains(response, "portal-med-tooltip")
+
+    def test_other_admin_cannot_view_audit_or_change_approver(self):
+        User = get_user_model()
+        other = User.objects.create_user(username="admin:second", password="OtherPass123456")
+        PortalStaffAccount.objects.create(
+            user=other,
+            unit=self.unit,
+            display_name="Second Admin",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=True,
+        )
+        PortalAIAuditEvent.objects.create(event_type="secret-audit", details="keep")
+        self._login(other)
+        home = self.client.get(reverse("portal_ai_assistant"))
+        self.assertNotEqual(home.status_code, 200)
+        self.assertNotContains(home, "secret-audit", status_code=home.status_code)
+        self.assertEqual(
+            self.client.post(reverse("portal_ai_account_suspend"), {"suspend": "1"}).status_code,
+            403,
+        )
+        self.ai_account.refresh_from_db()
+        self.assertFalse(self.ai_account.ai_suspended)
+
+    def test_unique_public_ids_and_communication_sends_once(self):
+        ids = {
+            submit_ai_request(self.ai_user, category=PortalAIRequest.CATEGORY_TASK, proposed_action=f"Task {index}")[0].public_id
+            for index in range(5)
+        }
+        self.assertEqual(len(ids), 5)
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_COMMUNICATION,
+            proposed_action="Email parents",
+            proposed_payload={"recipients": "parent@example.com", "body": "Hello", "subject": "Hi"},
+        )
+        self._login(self.admin_user)
+        url = reverse("portal_ai_request_review", kwargs={"public_id": row.public_id})
+        with patch("core.email_service.send_site_email", return_value=1) as send_mail:
+            self.assertEqual(self.client.post(url, {"action": "approve"}).status_code, 302)
+            self.assertEqual(self.client.post(url, {"action": "approve"}).status_code, 302)
+            self.assertEqual(send_mail.call_count, 1)
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_EXECUTED)
+
+    def test_enrollment_invalid_status_fails_without_saving(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_ENROLLMENT,
+            proposed_action="Bad status",
+            object_type="family",
+            object_id=str(self.family.pk),
+            proposed_payload={"status": "Not-A-Status"},
+        )
+        original = self.family.status
+        self._login(self.admin_user)
+        self.client.post(reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}), {"action": "approve"})
+        row.refresh_from_db()
+        self.family.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_FAILED)
+        self.assertEqual(self.family.status, original)
+
+    def test_reason_redacts_structured_secrets(self):
+        self.assertEqual(redact_text("password: hunter2"), "[redacted]")
+        self.assertIn("[redacted]", redact_text("Please use ssn: 123-45-6789 on file"))

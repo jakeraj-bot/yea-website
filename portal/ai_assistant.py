@@ -1,7 +1,6 @@
-"""YEA AI Administrative Assistant: view-only access plus Jakera-only approvals.
+"""YEA AI Administrative Assistant: default-deny access plus Jakera-only approvals.
 
-ChatGPT, API, and MCP wiring are intentionally not implemented here. This module
-is the in-portal account, permission fence, request queue, and audit trail.
+ChatGPT, API, and MCP wiring are intentionally not implemented here.
 User-submitted text on a request is untrusted data, never an instruction.
 """
 
@@ -12,6 +11,9 @@ import json
 import re
 from functools import wraps
 
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+from django.db import IntegrityError, transaction
 from django.http import HttpResponseForbidden
 from django.utils import timezone
 
@@ -19,13 +21,17 @@ from .member_admin import is_placeholder_unit
 from .models import PortalAIAuditEvent, PortalAIRequest, PortalOrgSetting, PortalStaffAccount, PortalUnit
 
 ROLE_AI_ASSISTANT = "AI Administrative Assistant"
+AI_LOGIN_USERNAME = "yea-ai"
 
 SENSITIVE_KEY_RE = re.compile(
-    r"(password|passwd|secret|token|api[_-]?key|authorization|ssn|social|"
-    r"bank|routing|account_number|card|cvc|cvv|iban|medical|diagnos|"
-    r"background|cari|chri|credential|environ)",
+    r"(password|passwd|secret|token|api[_-]?key|authorization|ssn|social.?sec|"
+    r"bank|routing|account_number|card|cvc|cvv|iban|medical|diagnos|allerg|"
+    r"background|cari|chri|credential|environ|stripe|secret_key)",
     re.I,
 )
+SSN_RE = re.compile(r"\b\d{3}[-\s]?\d{2}[-\s]?\d{4}\b")
+CARD_RE = re.compile(r"\b(?:\d[ -]*?){13,19}\b")
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 PROHIBITED_CATEGORIES = {
     "payment",
@@ -37,20 +43,119 @@ PROHIBITED_CATEGORIES = {
     "query",
 }
 
-BLOCKED_GET_PREFIXES = (
-    "/portal/staff/reports/medical/",
-    "/portal/admin/staff-compliance/",
-    "/portal/admin/billing-permissions/",
-    "/admin/",
+FAMILY_STATUS_ALLOWED = {
+    "Active",
+    "Inactive",
+    "Suspended",
+    "Waitlist",
+    "Pending",
+    "Approved",
+    "Withdrawn",
+}
+
+# Default-deny: AI GET is allowed only when a pattern matches.
+AI_ALLOWED_GET_PATTERNS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"^/static/",
+        r"^/favicon\.ico$",
+        r"^/portal/?$",
+        r"^/portal/admin/login/?$",
+        r"^/portal/admin/logout/?$",
+        r"^/portal/staff/logout/?$",
+        r"^/portal/switch/(admin|staff)/?$",
+        r"^/portal/admin/ai-assistant(/.*)?$",
+        r"^/portal/admin/dashboard/?$",
+        r"^/portal/admin/families/?$",
+        r"^/portal/admin/applications/?$",
+        r"^/portal/admin/waitlist/?$",
+        r"^/portal/admin/attendance/?$",
+        r"^/portal/admin/member-billing/?$",
+        r"^/portal/admin/collections/?$",
+        r"^/portal/admin/programs/?$",
+        r"^/portal/admin/units/?$",
+        r"^/portal/admin/program-calendar/?$",
+        r"^/portal/admin/reports/?$",
+        r"^/portal/admin/reports/(ledger|balances|inactive-children|payments|plans|missing-plans|four-cs|member-information|scholarships|scheduled)/?$",
+        r"^/portal/admin/reports/print/(attendance|weekly-attendance|owed-weeks|four-cs-payout|financial)/?",
+        r"^/portal/admin/reports/financial/?$",
+        r"^/portal/admin/reports/print/owed-weeks/?$",
+        r"^/portal/admin/reports/print/four-cs-payout/?$",
+        r"^/portal/admin/activity-calendar(/.*)?$",
+        r"^/portal/admin/groups/?$",
+        r"^/portal/admin/groups/\d+/?$",
+        r"^/portal/admin/family/[^/]+/(billing|attendance|agency|plans)/?$",
+        r"^/portal/admin/activity/?$",
+        r"^/portal/staff/dashboard/?$",
+        r"^/portal/staff/families/?$",
+        r"^/portal/staff/applications/?$",
+        r"^/portal/staff/waitlist/?$",
+        r"^/portal/staff/attendance/?$",
+        r"^/portal/staff/member-billing/?$",
+        r"^/portal/staff/programs/?$",
+        r"^/portal/staff/reports/?$",
+        r"^/portal/staff/reports/(attendance|weekly-attendance|attendance-by-grade)/?",
+        r"^/portal/staff/family/[^/]+/(billing|attendance|agency|plans)/?$",
+    )
 )
 
-ALLOWED_AI_WRITE_PREFIXES = (
-    "/portal/admin/logout/",
-    "/portal/staff/logout/",
-    "/portal/admin/ai-assistant/",
+AI_ALLOWED_WRITE_PATTERNS = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"^/portal/admin/login/?$",
+        r"^/portal/admin/logout/?$",
+        r"^/portal/staff/logout/?$",
+        r"^/portal/staff/unit/switch/?$",
+        r"^/portal/admin/ai-assistant/new/?$",
+    )
 )
 
-AI_LOGIN_USERNAME = "yea-ai"
+AI_ADMIN_PAGE_ALLOW = {
+    "dashboard",
+    "families",
+    "applications",
+    "waitlist",
+    "attendance",
+    "member-billing",
+    "collections",
+    "programs",
+    "units",
+    "program-calendar",
+    "reports",
+    "activity",
+}
+
+AI_STAFF_PAGE_ALLOW = {
+    "dashboard",
+    "families",
+    "applications",
+    "waitlist",
+    "attendance",
+    "member-billing",
+    "programs",
+    "reports",
+}
+
+# Default-deny for report slugs. Anything not listed is inaccessible to the AI account.
+AI_ALLOWED_REPORT_SLUGS = {
+    "ledger",
+    "balances",
+    "inactive-children",
+    "payments",
+    "plans",
+    "missing-plans",
+    "four-cs",
+    "member-information",
+    "scholarships",
+    "scheduled",
+    "financial",
+}
+
+SENSITIVE_PAIR_RE = re.compile(
+    r"(?i)\b(?:password|passwd|secret|token|api[_-]?key|authorization|ssn|social.?sec|"
+    r"bank|routing|account_number|card|cvc|cvv|iban|medical|diagnos|allerg|"
+    r"background|cari|chri|credential|environ|stripe|secret_key)\b\s*[:=]\s*\S+"
+)
 
 
 def _account(user):
@@ -90,13 +195,27 @@ def can_approve_ai_requests(user):
     if not is_portal_admin(user) or not is_org_admin_account(_account(user)):
         return False
     setting = org_ai_settings()
-    if setting.ai_approver_id:
-        return user.pk == setting.ai_approver_id
-    return False
+    if not setting.ai_approver_id:
+        return False
+    return user.pk == setting.ai_approver_id
 
 
 def can_manage_ai_account(user):
     return can_approve_ai_requests(user)
+
+
+def can_view_ai_audit(user):
+    return can_approve_ai_requests(user)
+
+
+def redact_text(value):
+    text = CONTROL_RE.sub("", str(value or ""))
+    text = SSN_RE.sub("[redacted]", text)
+    text = CARD_RE.sub("[redacted]", text)
+    text = SENSITIVE_PAIR_RE.sub("[redacted]", text)
+    if SENSITIVE_KEY_RE.search(text) and len(text) < 240:
+        return "[redacted]"
+    return text[:4000]
 
 
 def redact_value(value):
@@ -110,8 +229,8 @@ def redact_value(value):
         return redacted
     if isinstance(value, list):
         return [redact_value(item) for item in value]
-    if isinstance(value, str) and SENSITIVE_KEY_RE.search(value) and len(value) < 80:
-        return "[redacted]"
+    if isinstance(value, str):
+        return redact_text(value)
     return value
 
 
@@ -135,6 +254,10 @@ def log_ai_event(request=None, *, user=None, event_type, details="", ai_request=
     if actor is None and request is not None:
         actor = getattr(request, "user", None)
     account = _account(actor) if actor else None
+    if isinstance(details, str):
+        stored = redact_text(details)
+    else:
+        stored = json.dumps(redact_value(details), default=str)[:4000]
     PortalAIAuditEvent.objects.create(
         actor=actor if actor and getattr(actor, "is_authenticated", False) else None,
         actor_username=display_username(getattr(actor, "username", "") or "")[:150],
@@ -142,7 +265,7 @@ def log_ai_event(request=None, *, user=None, event_type, details="", ai_request=
         actor_role=(account.role if account else "")[:64],
         event_type=event_type[:64],
         request=ai_request,
-        details=redact_value({"text": details}) if not isinstance(details, str) else (details or "")[:4000],
+        details=stored,
         page_path=((getattr(request, "path", "") or "") if request is not None else "")[:255],
         ip_address=client_ip(request),
     )
@@ -150,15 +273,15 @@ def log_ai_event(request=None, *, user=None, event_type, details="", ai_request=
 
 def next_public_id():
     last = (
-        PortalAIRequest.objects.filter(public_id__startswith="YEA-AI-")
-        .order_by("-public_id")
+        PortalAIRequest.objects.select_for_update()
+        .order_by("-id")
         .values_list("public_id", flat=True)
         .first()
     )
     number = 1
     if last:
         try:
-            number = int(last.split("-")[-1]) + 1
+            number = int(str(last).split("-")[-1]) + 1
         except (TypeError, ValueError):
             number = PortalAIRequest.objects.count() + 1
     return f"YEA-AI-{number:06d}"
@@ -176,6 +299,8 @@ def current_record_snapshot(object_type, object_id):
             "primary_contact": family.primary_contact,
             "status": family.status,
             "billing_type": family.billing_type,
+            "program_label": family.program_label,
+            "is_suspended": family.is_suspended,
         }
     if object_type == "child" and object_id:
         child = PortalChild.objects.filter(pk=object_id).select_related("family").first()
@@ -184,6 +309,7 @@ def current_record_snapshot(object_type, object_id):
         return {
             "name": child.name,
             "grade": child.grade,
+            "school": child.school,
             "is_active": child.is_active,
             "family": child.family.name,
         }
@@ -200,46 +326,6 @@ def current_record_snapshot(object_type, object_id):
     return {}
 
 
-def submit_ai_request(user, *, category, proposed_action, reason="", impact_note="", object_type="", object_id="", object_label="", original_payload=None, proposed_payload=None, idempotency_key="", status=None):
-    if category in PROHIBITED_CATEGORIES:
-        raise ValueError("That action is not allowed for the AI assistant.")
-    valid = {item[0] for item in PortalAIRequest.CATEGORY_CHOICES}
-    if category not in valid:
-        raise ValueError("Unknown request category.")
-    key = (idempotency_key or "").strip()
-    if key:
-        existing = PortalAIRequest.objects.filter(
-            submitted_by=user,
-            idempotency_key=key,
-            status__in=[
-                PortalAIRequest.STATUS_DRAFT,
-                PortalAIRequest.STATUS_PENDING,
-                PortalAIRequest.STATUS_APPROVED,
-            ],
-        ).first()
-        if existing:
-            return existing, False
-    original = redact_value(original_payload or current_record_snapshot(object_type, object_id))
-    proposed = redact_value(proposed_payload or {})
-    row = PortalAIRequest.objects.create(
-        public_id=next_public_id(),
-        category=category,
-        status=status or PortalAIRequest.STATUS_PENDING,
-        proposed_action=(proposed_action or "")[:255],
-        object_type=(object_type or "")[:64],
-        object_id=str(object_id or "")[:64],
-        object_label=(object_label or "")[:255],
-        original_payload=original,
-        proposed_payload=proposed,
-        reason=(reason or "")[:8000],
-        impact_note=(impact_note or "")[:4000],
-        snapshot_hash=snapshot_hash(original),
-        idempotency_key=key[:64],
-        submitted_by=user,
-    )
-    return row, True
-
-
 def record_is_stale(ai_request):
     if not ai_request.object_type or not ai_request.object_id:
         return False
@@ -249,69 +335,199 @@ def record_is_stale(ai_request):
     return snapshot_hash(current) != (ai_request.snapshot_hash or "")
 
 
+def _clean_text(value, limit):
+    text = CONTROL_RE.sub("", str(value or "")).strip()
+    return text[:limit]
+
+
+def validate_enrollment_payload(object_type, payload):
+    payload = payload or {}
+    if object_type == "family":
+        allowed = {"primary_contact", "status", "program_label"}
+        fields = {key: _clean_text(payload.get(key), 120) for key in allowed if key in payload}
+        if "status" in fields and fields["status"] not in FAMILY_STATUS_ALLOWED:
+            raise ValueError("That enrollment status is not allowed.")
+        if not fields:
+            raise ValueError("No allowed enrollment fields were approved.")
+        return fields
+    if object_type == "child":
+        if "grade" not in payload:
+            raise ValueError("No allowed enrollment fields were approved.")
+        grade = _clean_text(payload.get("grade"), 16)
+        return {"grade": grade}
+    raise ValueError("Enrollment update is missing an allowed field.")
+
+
+def parse_communication(ai_request):
+    payload = ai_request.proposed_payload or {}
+    recipients = payload.get("recipients") or []
+    if isinstance(recipients, str):
+        recipients = [part.strip() for part in recipients.split(",") if part.strip()]
+    if not recipients:
+        raise ValueError("Approved communication needs recipients and a message body.")
+    if len(recipients) > 20:
+        raise ValueError("Too many communication recipients.")
+    cleaned = []
+    for item in recipients:
+        email = _clean_text(item, 254)
+        try:
+            validate_email(email)
+        except ValidationError as exc:
+            raise ValueError("Every communication recipient must be a valid email address.") from exc
+        cleaned.append(email)
+    subject = _clean_text(payload.get("subject") or ai_request.proposed_action or "YEA notice", 200)
+    if "\n" in subject or "\r" in subject:
+        raise ValueError("Communication subject is not valid.")
+    body = _clean_text(payload.get("body") or ai_request.reason or "", 8000)
+    if not body:
+        raise ValueError("Approved communication needs recipients and a message body.")
+    return cleaned, subject, body
+
+
+def submit_ai_request(
+    user,
+    *,
+    category,
+    proposed_action,
+    reason="",
+    impact_note="",
+    object_type="",
+    object_id="",
+    object_label="",
+    original_payload=None,
+    proposed_payload=None,
+    idempotency_key="",
+    status=None,
+):
+    if not is_ai_assistant_user(user):
+        raise ValueError("Only the AI assistant account can submit these requests.")
+    if category in PROHIBITED_CATEGORIES:
+        raise ValueError("That action is not allowed for the AI assistant.")
+    valid = {item[0] for item in PortalAIRequest.CATEGORY_CHOICES}
+    if category not in valid:
+        raise ValueError("Unknown request category.")
+    key = _clean_text(idempotency_key, 64)
+    original = redact_value(original_payload or current_record_snapshot(object_type, object_id))
+    proposed = redact_value(proposed_payload or {})
+    last_error = None
+    for _attempt in range(8):
+        try:
+            with transaction.atomic():
+                if key:
+                    existing = (
+                        PortalAIRequest.objects.select_for_update()
+                        .filter(
+                            submitted_by=user,
+                            idempotency_key=key,
+                            status__in=[
+                                PortalAIRequest.STATUS_DRAFT,
+                                PortalAIRequest.STATUS_PENDING,
+                                PortalAIRequest.STATUS_APPROVED,
+                                PortalAIRequest.STATUS_MANUAL,
+                            ],
+                        )
+                        .first()
+                    )
+                    if existing:
+                        return existing, False
+                row = PortalAIRequest.objects.create(
+                    public_id=next_public_id(),
+                    category=category,
+                    status=status or PortalAIRequest.STATUS_PENDING,
+                    proposed_action=_clean_text(proposed_action, 255),
+                    object_type=_clean_text(object_type, 64),
+                    object_id=_clean_text(object_id, 64),
+                    object_label=_clean_text(object_label, 255),
+                    original_payload=original,
+                    proposed_payload=proposed,
+                    reason=redact_text(reason)[:8000],
+                    impact_note=redact_text(impact_note)[:4000],
+                    snapshot_hash=snapshot_hash(original),
+                    idempotency_key=key,
+                    submitted_by=user,
+                )
+                return row, True
+        except IntegrityError as exc:
+            last_error = exc
+            continue
+    raise ValueError("Could not record that request uniquely.") from last_error
+
+
 def execute_ai_request(ai_request):
-    """Run only the approved action. Unknown or prohibited work fails closed."""
+    """Run only the approved action. Unknown or prohibited work fails closed.
+
+    Returns (status, message).
+    """
     from core.email_service import send_site_email
 
     from .models import PortalChild, PortalFamily
 
     category = ai_request.category
-    payload = ai_request.proposed_payload or {}
     if category in PROHIBITED_CATEGORIES:
         raise ValueError("This action is prohibited.")
+    if record_is_stale(ai_request):
+        raise StaleRequestError("The underlying record changed. Review this request again.")
     if category == PortalAIRequest.CATEGORY_RECOMMENDATION:
-        return "Recommendation recorded. No records were changed."
+        return PortalAIRequest.STATUS_RECORDED, "Recommendation recorded. No records were changed."
     if category == PortalAIRequest.CATEGORY_REPORT:
-        return "Report request recorded. No records were changed."
-    if category == PortalAIRequest.CATEGORY_TASK:
-        return "Task recorded for Jakera. No records were changed."
-    if category == PortalAIRequest.CATEGORY_COMMUNICATION:
-        recipients = payload.get("recipients") or []
-        if isinstance(recipients, str):
-            recipients = [part.strip() for part in recipients.split(",") if part.strip()]
-        subject = (payload.get("subject") or ai_request.proposed_action or "YEA notice")[:200]
-        body = payload.get("body") or ai_request.reason or ""
-        if not recipients or not body:
-            raise ValueError("Approved communication needs recipients and a message body.")
-        sent = send_site_email(subject, body, recipients, fail_silently=False)
-        return f"Sent communication to {sent} recipient(s)."
-    if category == PortalAIRequest.CATEGORY_ENROLLMENT:
-        allowed = {"primary_contact", "status", "program_label"}
-        if ai_request.object_type == "family" and ai_request.object_id:
-            family = PortalFamily.objects.filter(pk=ai_request.object_id).first()
-            if not family:
-                raise ValueError("Family was not found.")
-            fields = [key for key in allowed if key in payload]
-            if not fields:
-                raise ValueError("No allowed enrollment fields were approved.")
-            for key in fields:
-                setattr(family, key, str(payload.get(key) or "")[:120])
-            family.save(update_fields=fields)
-            return f"Updated family {family.name}."
-        if ai_request.object_type == "child" and ai_request.object_id:
-            child = PortalChild.objects.filter(pk=ai_request.object_id).first()
-            if not child:
-                raise ValueError("Child was not found.")
-            if "grade" in payload:
-                child.grade = str(payload.get("grade") or "")[:16]
-                child.save(update_fields=["grade"])
-                return f"Updated grade for {child.name}."
-        raise ValueError("Enrollment update is missing an allowed field.")
+        return PortalAIRequest.STATUS_RECORDED, "Report request recorded. No records were changed."
     if category in {
+        PortalAIRequest.CATEGORY_TASK,
         PortalAIRequest.CATEGORY_EMPLOYEE_ATTENDANCE,
         PortalAIRequest.CATEGORY_BILLING,
         PortalAIRequest.CATEGORY_SCHEDULE,
         PortalAIRequest.CATEGORY_STUDENT_ATTENDANCE,
     }:
         return (
-            "Approval recorded. This change is not auto-applied; complete it in the existing "
-            "portal screens using only the approved fields."
+            PortalAIRequest.STATUS_MANUAL,
+            "Approved. Manual action is required in the existing portal screens; nothing was changed automatically.",
         )
+    if category == PortalAIRequest.CATEGORY_COMMUNICATION:
+        if ai_request.executed_at:
+            raise ValueError("This communication was already sent.")
+        recipients, subject, body = parse_communication(ai_request)
+        claimed = PortalAIRequest.objects.filter(
+            pk=ai_request.pk,
+            status=PortalAIRequest.STATUS_APPROVED,
+            executed_at__isnull=True,
+        ).update(executed_at=timezone.now())
+        if claimed != 1:
+            raise ValueError("This communication was already sent.")
+        try:
+            sent = send_site_email(subject, body, recipients, fail_silently=False)
+        except Exception:
+            PortalAIRequest.objects.filter(pk=ai_request.pk).update(executed_at=None)
+            raise
+        return PortalAIRequest.STATUS_EXECUTED, f"Sent communication to {sent} recipient(s)."
+    if category == PortalAIRequest.CATEGORY_ENROLLMENT:
+        fields = validate_enrollment_payload(ai_request.object_type, ai_request.proposed_payload)
+        if ai_request.object_type == "family" and ai_request.object_id:
+            family = PortalFamily.objects.select_for_update().filter(pk=ai_request.object_id).first()
+            if not family:
+                raise ValueError("Family was not found.")
+            for key, value in fields.items():
+                setattr(family, key, value)
+            family.save(update_fields=list(fields))
+            ai_request.applied_fields = list(fields)
+            return PortalAIRequest.STATUS_EXECUTED, f"Updated family {family.name}."
+        if ai_request.object_type == "child" and ai_request.object_id:
+            child = PortalChild.objects.select_for_update().filter(pk=ai_request.object_id).first()
+            if not child:
+                raise ValueError("Child was not found.")
+            child.grade = fields["grade"]
+            child.save(update_fields=["grade"])
+            ai_request.applied_fields = ["grade"]
+            return PortalAIRequest.STATUS_EXECUTED, f"Updated grade for {child.name}."
+        raise ValueError("Enrollment update is missing an allowed field.")
     raise ValueError("This approved action has no executor.")
 
 
+class StaleRequestError(ValueError):
+    pass
+
+
 def reverse_ai_request(ai_request):
-    """Undo an eligible executed enrollment change using the stored original values."""
+    """Undo fields this request changed, skipping fields changed again later."""
     from .models import PortalChild, PortalFamily
 
     if ai_request.status != PortalAIRequest.STATUS_EXECUTED:
@@ -319,37 +535,207 @@ def reverse_ai_request(ai_request):
     if ai_request.category != PortalAIRequest.CATEGORY_ENROLLMENT:
         raise ValueError("Only enrollment updates can be reversed from this queue.")
     original = ai_request.original_payload or {}
+    proposed = ai_request.proposed_payload or {}
+    applied = list(ai_request.applied_fields or [])
     if ai_request.object_type == "family" and ai_request.object_id:
-        family = PortalFamily.objects.filter(pk=ai_request.object_id).first()
+        family = PortalFamily.objects.select_for_update().filter(pk=ai_request.object_id).first()
         if not family:
             raise ValueError("Family was not found.")
-        fields = []
-        for key in ("primary_contact", "status", "program_label"):
-            if key in original:
-                setattr(family, key, str(original.get(key) or "")[:120])
-                fields.append(key)
-        if not fields:
-            raise ValueError("No original enrollment values are stored to reverse.")
-        family.save(update_fields=fields)
-        return f"Reversed family {family.name}."
-    if ai_request.object_type == "child" and ai_request.object_id and "grade" in original:
-        child = PortalChild.objects.filter(pk=ai_request.object_id).first()
+        keys = applied or [key for key in ("primary_contact", "status", "program_label") if key in proposed]
+        restored = []
+        skipped = []
+        for key in keys:
+            current = getattr(family, key, None)
+            wrote = proposed.get(key)
+            if wrote is not None and str(current) != str(wrote):
+                skipped.append(key)
+                continue
+            if key not in original:
+                skipped.append(key)
+                continue
+            setattr(family, key, str(original.get(key) or "")[:120])
+            restored.append(key)
+        if not restored:
+            raise ValueError("Cannot reverse: the record was changed again after this request ran.")
+        family.save(update_fields=restored)
+        return f"Reversed family {family.name} fields {', '.join(restored)}."
+    if ai_request.object_type == "child" and ai_request.object_id:
+        child = PortalChild.objects.select_for_update().filter(pk=ai_request.object_id).first()
         if not child:
             raise ValueError("Child was not found.")
-        child.grade = str(original.get("grade") or "")[:16]
-        child.save(update_fields=["grade"])
-        return f"Reversed grade for {child.name}."
+        if "grade" in (applied or ["grade"]):
+            wrote = proposed.get("grade")
+            if wrote is not None and str(child.grade) != str(wrote):
+                raise ValueError("Cannot reverse: the record was changed again after this request ran.")
+            if "grade" not in original:
+                raise ValueError("No original enrollment values are stored to reverse.")
+            child.grade = str(original.get("grade") or "")[:16]
+            child.save(update_fields=["grade"])
+            return f"Reversed grade for {child.name}."
     raise ValueError("This executed request cannot be reversed automatically.")
 
 
-def path_is_blocked_get(path):
+def decide_ai_request(*, user, public_id, action, note="", request=None):
+    """Atomically approve/reject/revise one request. Returns (row, message)."""
+    if is_ai_assistant_user(user) or is_ai_account(_account(user)):
+        raise PermissionError("The AI assistant cannot approve its own requests.")
+    if not can_approve_ai_requests(user):
+        raise PermissionError("Only Jakera Jacobs can approve AI assistant requests.")
+    action = (action or "").strip()
+    note = redact_text(note)
+    stale_error = None
+    fail_error = None
+    with transaction.atomic():
+        row = (
+            PortalAIRequest.objects.select_for_update()
+            .filter(public_id=public_id)
+            .first()
+        )
+        if not row:
+            raise ValueError("Request was not found.")
+        open_statuses = {
+            PortalAIRequest.STATUS_PENDING,
+            PortalAIRequest.STATUS_APPROVED,
+            PortalAIRequest.STATUS_FAILED,
+        }
+        if action == "reject":
+            updated = PortalAIRequest.objects.filter(pk=row.pk, status__in=open_statuses).update(
+                status=PortalAIRequest.STATUS_REJECTED,
+                reviewed_by=user,
+                reviewed_at=timezone.now(),
+                review_note=note,
+            )
+            if updated != 1:
+                raise ValueError("This request is not waiting for a decision.")
+            row.refresh_from_db()
+            log_ai_event(request, user=user, event_type="request_rejected", details=note, ai_request=row)
+            return row, f"Rejected {row.public_id}."
+        if action == "revise":
+            updated = PortalAIRequest.objects.filter(pk=row.pk, status__in=open_statuses).update(
+                status=PortalAIRequest.STATUS_DRAFT,
+                reviewed_by=user,
+                reviewed_at=timezone.now(),
+                review_note=note,
+            )
+            if updated != 1:
+                raise ValueError("This request is not waiting for a decision.")
+            row.refresh_from_db()
+            log_ai_event(request, user=user, event_type="revision_requested", details=note, ai_request=row)
+            return row, f"Sent {row.public_id} back for revision."
+        if action != "approve":
+            raise ValueError("Choose approve, reject, or request a revision.")
+        if record_is_stale(row):
+            PortalAIRequest.objects.filter(pk=row.pk, status=PortalAIRequest.STATUS_PENDING).update(
+                stale=True,
+                review_note=note or "Underlying record changed. Review again before it can run.",
+            )
+            row.refresh_from_db()
+            log_ai_event(request, user=user, event_type="request_stale", details="Record changed before execution.", ai_request=row)
+            stale_error = StaleRequestError(f"{row.public_id} is stale. The record changed — review it again.")
+        else:
+            claimed = PortalAIRequest.objects.filter(
+                pk=row.pk,
+                status=PortalAIRequest.STATUS_PENDING,
+                executed_at__isnull=True,
+            ).update(
+                status=PortalAIRequest.STATUS_APPROVED,
+                reviewed_by=user,
+                reviewed_at=timezone.now(),
+                review_note=note,
+                stale=False,
+            )
+            if claimed != 1:
+                raise ValueError("This request is not waiting for a decision.")
+            row.refresh_from_db()
+            log_ai_event(request, user=user, event_type="request_approved", details=note, ai_request=row)
+            try:
+                status, result = execute_ai_request(row)
+            except StaleRequestError as exc:
+                PortalAIRequest.objects.filter(pk=row.pk).update(
+                    status=PortalAIRequest.STATUS_PENDING,
+                    stale=True,
+                    review_note=note or "Underlying record changed. Review again before it can run.",
+                )
+                row.refresh_from_db()
+                log_ai_event(request, user=user, event_type="request_stale", details="Record changed before execution.", ai_request=row)
+                stale_error = exc
+            except Exception as exc:
+                PortalAIRequest.objects.filter(pk=row.pk).update(
+                    status=PortalAIRequest.STATUS_FAILED,
+                    execution_error=redact_text(str(exc))[:4000],
+                    executed_at=None,
+                )
+                row.refresh_from_db()
+                log_ai_event(request, user=user, event_type="request_failed", details=redact_text(str(exc))[:1000], ai_request=row)
+                fail_error = exc
+            else:
+                updates = {
+                    "status": status,
+                    "execution_error": "",
+                    "applied_fields": row.applied_fields or [],
+                }
+                if status == PortalAIRequest.STATUS_EXECUTED:
+                    updates.setdefault("executed_at", timezone.now())
+                    locked = PortalAIRequest.objects.filter(pk=row.pk).exclude(
+                        status__in={
+                            PortalAIRequest.STATUS_EXECUTED,
+                            PortalAIRequest.STATUS_REVERSED,
+                            PortalAIRequest.STATUS_MANUAL,
+                            PortalAIRequest.STATUS_RECORDED,
+                        }
+                    )
+                    if not locked.update(**updates):
+                        row.refresh_from_db()
+                        return row, f"Approved {row.public_id}. Already completed."
+                    row.refresh_from_db()
+                else:
+                    PortalAIRequest.objects.filter(pk=row.pk).update(**updates)
+                    row.refresh_from_db()
+                row.refresh_from_db()
+                event = "request_executed" if status == PortalAIRequest.STATUS_EXECUTED else "request_recorded"
+                if status == PortalAIRequest.STATUS_MANUAL:
+                    event = "request_manual"
+                log_ai_event(request, user=user, event_type=event, details=result, ai_request=row)
+                return row, f"Approved {row.public_id}. {result}"
+    if stale_error:
+        raise stale_error
+    if fail_error:
+        raise fail_error
+    raise ValueError("This request is not waiting for a decision.")
+
+
+def path_is_allowed_ai_get(path):
     path = path or ""
-    return any(path.startswith(prefix) for prefix in BLOCKED_GET_PREFIXES)
+    return any(pattern.search(path) for pattern in AI_ALLOWED_GET_PATTERNS)
 
 
 def path_is_allowed_ai_write(path):
     path = path or ""
-    return any(path.startswith(prefix) for prefix in ALLOWED_AI_WRITE_PREFIXES)
+    return any(pattern.search(path) for pattern in AI_ALLOWED_WRITE_PATTERNS)
+
+
+def ai_access_denied_response(request):
+    """View-level default-deny. None means the request may continue."""
+    if not is_ai_account(_account(getattr(request, "user", None))):
+        return None
+    if is_ai_suspended(request.user):
+        path = request.path or ""
+        if path.startswith("/portal/admin/logout/") or path.startswith("/portal/staff/logout/"):
+            return None
+        return HttpResponseForbidden("The AI assistant account is suspended.")
+    method = (request.method or "GET").upper()
+    path = request.path or ""
+    if method in {"POST", "PUT", "PATCH", "DELETE"}:
+        if path_is_allowed_ai_write(path):
+            return None
+        log_ai_event(request, event_type="write_blocked", details=f"Blocked {method} {path}.")
+        return HttpResponseForbidden("The AI assistant cannot change records directly.")
+    if method in {"GET", "HEAD"}:
+        if path_is_allowed_ai_get(path):
+            return None
+        log_ai_event(request, event_type="read_blocked", details=f"Blocked GET {path}.")
+        return HttpResponseForbidden("This record is not available to the AI assistant.")
+    return HttpResponseForbidden("This record is not available to the AI assistant.")
 
 
 def default_home_unit():
@@ -364,31 +750,28 @@ def default_home_unit():
     return PortalUnit.objects.filter(is_active=True).order_by("id").first()
 
 
-def find_default_approver():
+def resolve_explicit_approver(approver_name):
     from django.contrib.auth import get_user_model
 
-    from .staff_auth import is_portal_admin
+    from .staff_auth import is_org_admin_account, is_portal_admin
+    from .usernames import portal_username
 
+    name = (approver_name or "").strip()
+    if not name:
+        raise ValueError("An explicit approver login is required.")
     User = get_user_model()
-    for username in ("admin:yeaadmin", "staff:yeaadmin", "yeaadmin"):
-        user = User.objects.filter(username__iexact=username).first()
-        if user and is_portal_admin(user) and not is_ai_account(_account(user)):
-            return user
-    for account in PortalStaffAccount.objects.filter(is_active=True).select_related("user"):
-        if is_ai_account(account):
-            continue
-        label = f"{account.display_name} {account.user.get_full_name()}".lower()
-        if "jakera" in label or "jacobs" in label:
-            from .staff_auth import is_portal_admin
-
-            if is_portal_admin(account.user):
-                return account.user
-    from .staff_auth import is_portal_admin
-
-    for account in PortalStaffAccount.objects.filter(role="Portal admin", is_active=True).select_related("user"):
-        if not is_ai_account(account) and is_portal_admin(account.user):
-            return account.user
-    return None
+    user = None
+    for candidate in (portal_username("admin", name), portal_username("staff", name), name):
+        user = User.objects.filter(username__iexact=candidate).first()
+        if user:
+            break
+    if not user:
+        raise ValueError("Approver login was not found.")
+    if is_ai_account(_account(user)):
+        raise ValueError("The AI assistant cannot be its own approver.")
+    if not is_portal_admin(user) or not is_org_admin_account(_account(user)):
+        raise ValueError("The approver must be Jakera's Portal admin account.")
+    return user
 
 
 def pending_ai_request_count():
@@ -404,6 +787,7 @@ def ai_template_flags(request):
         "is_ai_assistant": assistant,
         "ai_account_suspended": is_ai_suspended(user),
         "can_approve_ai_requests": approver,
+        "can_view_ai_audit": can_view_ai_audit(user),
         "ai_pending_count": pending,
         "hide_medical_for_ai": assistant,
         "hide_compliance_for_ai": assistant,

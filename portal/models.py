@@ -1466,8 +1466,24 @@ class PortalMemberGroupMember(models.Model):
         return f"{self.child.name} · {self.group.name}"
 
 
+class PortalOrgSettingQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        kwargs.pop("ai_approver", None)
+        kwargs.pop("ai_approver_id", None)
+        kwargs.pop("ai_assistant_user", None)
+        kwargs.pop("ai_assistant_user_id", None)
+        if not kwargs:
+            return 0
+        return super().update(**kwargs)
+
+    def delete(self):
+        return (0, {})
+
+
 class PortalOrgSetting(models.Model):
     """Singleton organization toggles for portal roles."""
+
+    objects = PortalOrgSettingQuerySet.as_manager()
 
     program_director_can_see_billing = models.BooleanField(default=False)
     practice_parent_enabled = models.BooleanField(
@@ -1512,7 +1528,22 @@ class PortalOrgSetting(models.Model):
         verbose_name = "Portal organization setting"
 
     def save(self, *args, **kwargs):
+        allow_ai = kwargs.pop("allow_ai_identity_update", False)
         self.pk = 1
+        update_fields = kwargs.get("update_fields")
+        if not allow_ai:
+            previous = type(self).objects.filter(pk=1).only("ai_approver_id", "ai_assistant_user_id").first()
+            if previous:
+                self.ai_approver_id = previous.ai_approver_id
+                self.ai_assistant_user_id = previous.ai_assistant_user_id
+            if update_fields is not None:
+                kwargs["update_fields"] = [
+                    field
+                    for field in update_fields
+                    if field not in {"ai_approver", "ai_assistant_user", "ai_approver_id", "ai_assistant_user_id"}
+                ]
+                if not kwargs["update_fields"]:
+                    return
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
@@ -1598,6 +1629,8 @@ class PortalAIRequest(models.Model):
     STATUS_DRAFT = "draft"
     STATUS_PENDING = "pending_approval"
     STATUS_APPROVED = "approved"
+    STATUS_MANUAL = "approved_manual"
+    STATUS_RECORDED = "recorded"
     STATUS_REJECTED = "rejected"
     STATUS_EXECUTED = "executed"
     STATUS_FAILED = "failed"
@@ -1607,6 +1640,8 @@ class PortalAIRequest(models.Model):
         (STATUS_DRAFT, "Draft"),
         (STATUS_PENDING, "Pending Approval"),
         (STATUS_APPROVED, "Approved"),
+        (STATUS_MANUAL, "Approved – Manual Action Required"),
+        (STATUS_RECORDED, "Recorded"),
         (STATUS_REJECTED, "Rejected"),
         (STATUS_EXECUTED, "Executed"),
         (STATUS_FAILED, "Failed"),
@@ -1649,17 +1684,42 @@ class PortalAIRequest(models.Model):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     reversed_at = models.DateTimeField(null=True, blank=True)
     stale = models.BooleanField(default=False)
+    applied_fields = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ["-submitted_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["submitted_by", "idempotency_key"],
+                condition=models.Q(idempotency_key__gt="")
+                & models.Q(
+                    status__in=[
+                        "draft",
+                        "pending_approval",
+                        "approved",
+                        "approved_manual",
+                    ]
+                ),
+                name="portal_ai_request_open_idempotency",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.public_id} · {self.get_category_display()} · {self.get_status_display()}"
 
 
+class PortalAIAuditQuerySet(models.QuerySet):
+    def delete(self):
+        raise PermissionError("AI audit events cannot be deleted.")
+
+    def update(self, **kwargs):
+        raise PermissionError("AI audit events cannot be updated.")
+
+
 class PortalAIAuditEvent(models.Model):
     """Append-only AI assistant audit. The AI account cannot edit or delete these rows."""
 
+    objects = PortalAIAuditQuerySet.as_manager()
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     actor = models.ForeignKey(
         "auth.User",

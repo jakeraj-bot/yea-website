@@ -7,10 +7,12 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from .ai_assistant import (
     ROLE_AI_ASSISTANT,
+    StaleRequestError,
     approver_login_required,
     can_approve_ai_requests,
     can_manage_ai_account,
-    execute_ai_request,
+    can_view_ai_audit,
+    decide_ai_request,
     is_ai_assistant_user,
     log_ai_event,
     record_is_stale,
@@ -41,6 +43,9 @@ def ai_assistant_home(request):
         rows = rows.filter(status=status)
     setting = PortalOrgSetting.load()
     account = PortalStaffAccount.objects.filter(is_ai_account=True).select_related("user").first()
+    audit_events = []
+    if can_view_ai_audit(request.user):
+        audit_events = list(PortalAIAuditEvent.objects.select_related("request")[:25])
     return render(
         request,
         "portal/admin/ai_assistant.html",
@@ -51,7 +56,7 @@ def ai_assistant_home(request):
             status_filter=status,
             ai_account=account,
             ai_approver=setting.ai_approver,
-            audit_events=list(PortalAIAuditEvent.objects.select_related("request")[:25]),
+            audit_events=audit_events,
         ),
     )
 
@@ -111,6 +116,9 @@ def ai_request_detail(request, public_id):
     if not (is_ai_assistant_user(request.user) or can_approve_ai_requests(request.user)):
         return redirect("portal_admin_page", page="dashboard")
     row = get_object_or_404(PortalAIRequest, public_id=public_id)
+    request_audit = []
+    if can_view_ai_audit(request.user):
+        request_audit = list(row.audit_events.all()[:50])
     return render(
         request,
         "portal/admin/ai_request_detail.html",
@@ -119,7 +127,7 @@ def ai_request_detail(request, public_id):
             row.public_id,
             ai_request=row,
             request_stale=record_is_stale(row),
-            request_audit=list(row.audit_events.all()[:50]),
+            request_audit=request_audit,
         ),
     )
 
@@ -127,65 +135,26 @@ def ai_request_detail(request, public_id):
 @approver_login_required
 @require_POST
 def ai_request_review(request, public_id):
-    row = get_object_or_404(PortalAIRequest, public_id=public_id)
-    action = (request.POST.get("action") or "").strip()
-    note = (request.POST.get("review_note") or "").strip()
-    if is_ai_assistant_user(request.user):
-        return redirect("portal_ai_request_detail", public_id=public_id)
-    if row.status not in {PortalAIRequest.STATUS_PENDING, PortalAIRequest.STATUS_APPROVED, PortalAIRequest.STATUS_FAILED}:
-        messages.error(request, "This request is not waiting for a decision.")
-        return redirect("portal_ai_request_detail", public_id=public_id)
-    if action == "reject":
-        row.status = PortalAIRequest.STATUS_REJECTED
-        row.reviewed_by = request.user
-        row.reviewed_at = timezone.now()
-        row.review_note = note
-        row.save(update_fields=["status", "reviewed_by", "reviewed_at", "review_note"])
-        log_ai_event(request, event_type="request_rejected", details=note, ai_request=row)
-        messages.success(request, f"Rejected {row.public_id}.")
-        return redirect("portal_ai_request_detail", public_id=public_id)
-    if action == "revise":
-        row.status = PortalAIRequest.STATUS_DRAFT
-        row.reviewed_by = request.user
-        row.reviewed_at = timezone.now()
-        row.review_note = note
-        row.save(update_fields=["status", "reviewed_by", "reviewed_at", "review_note"])
-        log_ai_event(request, event_type="revision_requested", details=note, ai_request=row)
-        messages.success(request, f"Sent {row.public_id} back for revision.")
-        return redirect("portal_ai_request_detail", public_id=public_id)
-    if action != "approve":
-        messages.error(request, "Choose approve, reject, or request a revision.")
-        return redirect("portal_ai_request_detail", public_id=public_id)
-    if record_is_stale(row):
-        row.stale = True
-        row.status = PortalAIRequest.STATUS_PENDING
-        row.review_note = note or "Underlying record changed. Review again before it can run."
-        row.save(update_fields=["stale", "status", "review_note"])
-        log_ai_event(request, event_type="request_stale", details="Record changed before execution.", ai_request=row)
-        messages.error(request, f"{row.public_id} is stale. The record changed — review it again.")
-        return redirect("portal_ai_request_detail", public_id=public_id)
-    row.status = PortalAIRequest.STATUS_APPROVED
-    row.reviewed_by = request.user
-    row.reviewed_at = timezone.now()
-    row.review_note = note
-    row.stale = False
-    row.save(update_fields=["status", "reviewed_by", "reviewed_at", "review_note", "stale"])
-    log_ai_event(request, event_type="request_approved", details=note, ai_request=row)
     try:
-        result = execute_ai_request(row)
-    except Exception as exc:
-        row.status = PortalAIRequest.STATUS_FAILED
-        row.execution_error = str(exc)[:4000]
-        row.save(update_fields=["status", "execution_error"])
-        log_ai_event(request, event_type="request_failed", details=str(exc)[:1000], ai_request=row)
-        messages.error(request, f"Approved {row.public_id}, but it did not run: {exc}")
+        _row, message = decide_ai_request(
+            user=request.user,
+            public_id=public_id,
+            action=request.POST.get("action", "").strip(),
+            note=request.POST.get("review_note", "").strip(),
+            request=request,
+        )
+    except PermissionError:
         return redirect("portal_ai_request_detail", public_id=public_id)
-    row.status = PortalAIRequest.STATUS_EXECUTED
-    row.executed_at = timezone.now()
-    row.execution_error = ""
-    row.save(update_fields=["status", "executed_at", "execution_error"])
-    log_ai_event(request, event_type="request_executed", details=str(result), ai_request=row)
-    messages.success(request, f"Approved and ran {row.public_id}. {result}")
+    except StaleRequestError as exc:
+        messages.error(request, str(exc))
+        return redirect("portal_ai_request_detail", public_id=public_id)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("portal_ai_request_detail", public_id=public_id)
+    except Exception as exc:
+        messages.error(request, f"Approved {public_id}, but it did not run: {exc}")
+        return redirect("portal_ai_request_detail", public_id=public_id)
+    messages.success(request, message)
     return redirect("portal_ai_request_detail", public_id=public_id)
 
 
@@ -193,14 +162,27 @@ def ai_request_review(request, public_id):
 @require_POST
 def ai_request_cancel(request, public_id):
     row = get_object_or_404(PortalAIRequest, public_id=public_id)
-    if row.status in {PortalAIRequest.STATUS_EXECUTED, PortalAIRequest.STATUS_REVERSED}:
-        messages.error(request, "That request already ran.")
+    if row.status in {
+        PortalAIRequest.STATUS_EXECUTED,
+        PortalAIRequest.STATUS_REVERSED,
+        PortalAIRequest.STATUS_MANUAL,
+        PortalAIRequest.STATUS_RECORDED,
+    }:
+        messages.error(request, "That request already ran or was recorded.")
         return redirect("portal_ai_request_detail", public_id=public_id)
-    row.status = PortalAIRequest.STATUS_CANCELLED
-    row.cancelled_at = timezone.now()
-    row.reviewed_by = request.user
-    row.reviewed_at = timezone.now()
-    row.save(update_fields=["status", "cancelled_at", "reviewed_by", "reviewed_at"])
+    updated = PortalAIRequest.objects.filter(
+        pk=row.pk,
+        status__in={PortalAIRequest.STATUS_PENDING, PortalAIRequest.STATUS_DRAFT, PortalAIRequest.STATUS_APPROVED, PortalAIRequest.STATUS_FAILED},
+    ).update(
+        status=PortalAIRequest.STATUS_CANCELLED,
+        cancelled_at=timezone.now(),
+        reviewed_by=request.user,
+        reviewed_at=timezone.now(),
+    )
+    if updated != 1:
+        messages.error(request, "That request cannot be cancelled.")
+        return redirect("portal_ai_request_detail", public_id=public_id)
+    row.refresh_from_db()
     log_ai_event(request, event_type="request_cancelled", ai_request=row)
     messages.success(request, f"Cancelled {row.public_id}.")
     return redirect("portal_ai_assistant")
@@ -211,17 +193,21 @@ def ai_request_cancel(request, public_id):
 def ai_request_reverse(request, public_id):
     row = get_object_or_404(PortalAIRequest, public_id=public_id)
     try:
-        result = reverse_ai_request(row)
+        from django.db import transaction
+
+        with transaction.atomic():
+            locked = PortalAIRequest.objects.select_for_update().get(pk=row.pk)
+            result = reverse_ai_request(locked)
+            locked.status = PortalAIRequest.STATUS_REVERSED
+            locked.reversed_at = timezone.now()
+            locked.reviewed_by = request.user
+            locked.reviewed_at = timezone.now()
+            locked.save(update_fields=["status", "reversed_at", "reviewed_by", "reviewed_at"])
     except ValueError as exc:
         messages.error(request, str(exc))
         return redirect("portal_ai_request_detail", public_id=public_id)
-    row.status = PortalAIRequest.STATUS_REVERSED
-    row.reversed_at = timezone.now()
-    row.reviewed_by = request.user
-    row.reviewed_at = timezone.now()
-    row.save(update_fields=["status", "reversed_at", "reviewed_by", "reviewed_at"])
-    log_ai_event(request, event_type="request_reversed", details=str(result), ai_request=row)
-    messages.success(request, f"Reversed {row.public_id}. {result}")
+    log_ai_event(request, event_type="request_reversed", details=str(result), ai_request=locked)
+    messages.success(request, f"Reversed {locked.public_id}. {result}")
     return redirect("portal_ai_request_detail", public_id=public_id)
 
 
@@ -230,16 +216,13 @@ def ai_request_reverse(request, public_id):
 def ai_account_suspend(request):
     if not can_manage_ai_account(request.user):
         return redirect("portal_ai_assistant")
-    account = PortalStaffAccount.objects.filter(is_ai_account=True).first()
+    account = PortalStaffAccount.objects.filter(is_ai_account=True).select_related("user").first()
     if not account:
         messages.error(request, "No AI assistant account exists yet.")
         return redirect("portal_ai_assistant")
     suspend = request.POST.get("suspend") == "1"
     account.ai_suspended = suspend
-    if suspend:
-        account.is_active = False
-    else:
-        account.is_active = True
+    account.is_active = not suspend
     account.save(update_fields=["ai_suspended", "is_active"])
     log_ai_event(
         request,
