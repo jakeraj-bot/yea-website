@@ -395,10 +395,12 @@ class PortalStaffAccount(models.Model):
     is_active = models.BooleanField(default=True)
     is_ai_account = models.BooleanField(
         default=False,
+        db_default=False,
         help_text="Dedicated YEA AI Administrative Assistant. View-only; changes need Jakera's approval.",
     )
     ai_suspended = models.BooleanField(
         default=False,
+        db_default=False,
         help_text="Immediately blocks the AI assistant from signing in or proposing actions.",
     )
     created_at = models.DateTimeField(auto_now_add=True)

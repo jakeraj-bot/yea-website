@@ -14,6 +14,7 @@ class Migration(migrations.Migration):
             model_name="portalstaffaccount",
             name="is_ai_account",
             field=models.BooleanField(
+                db_default=False,
                 default=False,
                 help_text="Dedicated YEA AI Administrative Assistant. View-only; changes need Jakera's approval.",
             ),
@@ -22,6 +23,7 @@ class Migration(migrations.Migration):
             model_name="portalstaffaccount",
             name="ai_suspended",
             field=models.BooleanField(
+                db_default=False,
                 default=False,
                 help_text="Immediately blocks the AI assistant from signing in or proposing actions.",
             ),

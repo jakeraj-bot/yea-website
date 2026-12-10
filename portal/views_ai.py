@@ -20,6 +20,7 @@ from .ai_assistant import (
     record_is_stale,
     redact_error_text,
     reverse_ai_request,
+    set_ai_assistant_suspended,
     submit_ai_request,
 )
 from .models import PortalAIAuditEvent, PortalAIRequest, PortalOrgSetting, PortalStaffAccount
@@ -231,9 +232,8 @@ def ai_account_suspend(request):
         messages.error(request, "No AI assistant account exists yet.")
         return redirect("portal_ai_assistant")
     suspend = request.POST.get("suspend") == "1"
-    account.ai_suspended = suspend
-    account.is_active = not suspend
-    account.save(update_fields=["ai_suspended", "is_active"])
+    set_ai_assistant_suspended(suspend)
+    account.refresh_from_db()
     log_ai_event(
         request,
         event_type="account_suspended" if suspend else "account_restored",

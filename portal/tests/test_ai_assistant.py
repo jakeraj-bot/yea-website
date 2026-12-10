@@ -17,6 +17,7 @@ from portal.ai_assistant import (
     is_ai_assistant_user,
     redact_error_text,
     redact_text,
+    set_ai_assistant_suspended,
     submit_ai_request,
 )
 from portal.models import (
@@ -379,6 +380,26 @@ class AIAssistantTests(TestCase):
         self._login(self.ai_user)
         response = self.client.get(reverse("portal_admin_page", kwargs={"page": "dashboard"}))
         self.assertEqual(response.status_code, 403)
+
+    def test_suspend_deactivates_django_user_before_code_rollback(self):
+        from portal.staff_auth import get_staff_account
+
+        set_ai_assistant_suspended(True)
+        self.ai_user.refresh_from_db()
+        self.ai_account.refresh_from_db()
+        self.assertFalse(self.ai_user.is_active)
+        self.assertFalse(self.ai_account.is_active)
+        self.assertTrue(self.ai_account.ai_suspended)
+        self.assertIsNone(get_staff_account(self.ai_user))
+
+    def test_suspend_invalidates_existing_ai_session(self):
+        self._login(self.ai_user)
+        before = self.client.get(reverse("portal_admin_page", kwargs={"page": "dashboard"}))
+        self.assertEqual(before.status_code, 200)
+        set_ai_assistant_suspended(True)
+        after = self.client.get(reverse("portal_admin_page", kwargs={"page": "dashboard"}))
+        self.assertFalse(after.wsgi_request.user.is_authenticated)
+        self.assertNotEqual(after.status_code, 200)
 
     def test_invite_cannot_create_ai_role(self):
         from portal.admin_services import invite_staff_user

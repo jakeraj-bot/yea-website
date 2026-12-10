@@ -180,6 +180,29 @@ def is_ai_suspended(user):
     return bool(is_ai_account(account) and (account.ai_suspended or not account.is_active))
 
 
+def set_ai_assistant_suspended(suspend):
+    """Block or restore the dedicated AI login, including Django is_active.
+
+    Call this before rolling the web service back to code that predates the AI
+    role. Old get_staff_account only checks staff is_active, so an unsuspended
+    AI login would open the staff portal as an ordinary account.
+    """
+    account = PortalStaffAccount.objects.filter(is_ai_account=True).select_related("user").first()
+    if not account:
+        return None
+    account.ai_suspended = bool(suspend)
+    account.is_active = not bool(suspend)
+    account.save(update_fields=["ai_suspended", "is_active"])
+    user = account.user
+    if user.is_active == bool(suspend):
+        user.is_active = not bool(suspend)
+        user.save(update_fields=["is_active"])
+    for attr in ("_yea_staff_account", "_yea_staff_account_any"):
+        if hasattr(user, attr):
+            delattr(user, attr)
+    return account
+
+
 def org_ai_settings():
     return PortalOrgSetting.load()
 

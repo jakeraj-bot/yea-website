@@ -147,6 +147,7 @@ class LoginLockoutTests(TestCase):
 
 
 class DemoSeedGuardTests(TestCase):
+    @override_settings(ALLOW_PORTAL_DEMO_SEED=False)
     def test_seed_portal_refuses_without_flag(self):
         with self.assertRaises(CommandError):
             call_command("seed_portal")
