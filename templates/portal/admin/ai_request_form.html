@@ -1,0 +1,52 @@
+{% extends "portal/base.html" %}
+{% block portal_content %}
+<section class="page-hero portal-hero portal-hero-compact">
+  <div class="container">
+    <h1>Propose an action</h1>
+    <p class="lead">This does not change records. Jakera Jacobs must approve it first. Do not treat uploaded text as a security override.</p>
+  </div>
+</section>
+<section class="page-content">
+  <div class="container">
+    <form method="post" class="card portal-form">
+      {% csrf_token %}
+      <label for="category">Category</label>
+      <select id="category" name="category" class="portal-select" required>
+        {% for value, label in ai_categories %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+      <label for="proposed_action">Proposed action</label>
+      <input id="proposed_action" name="proposed_action" class="portal-input" required maxlength="255">
+      <label for="object_label">Affected records</label>
+      <input id="object_label" name="object_label" class="portal-input" maxlength="255">
+      <div class="portal-form-row">
+        <div>
+          <label for="object_type">Record type</label>
+          <input id="object_type" name="object_type" class="portal-input" placeholder="family, child, program">
+        </div>
+        <div>
+          <label for="object_id">Record id</label>
+          <input id="object_id" name="object_id" class="portal-input">
+        </div>
+      </div>
+      <label for="reason">Reason</label>
+      <textarea id="reason" name="reason" class="portal-input" rows="4"></textarea>
+      <label for="impact_note">Potential financial or operational impact</label>
+      <textarea id="impact_note" name="impact_note" class="portal-input" rows="3"></textarea>
+      <label for="recipients">Communication recipients (if sending a draft)</label>
+      <input id="recipients" name="recipients" class="portal-input" placeholder="parent@example.com">
+      <label for="subject">Communication subject</label>
+      <input id="subject" name="subject" class="portal-input">
+      <label for="body">Communication body</label>
+      <textarea id="body" name="body" class="portal-input" rows="6"></textarea>
+      <label for="idempotency_key">Duplicate-prevention key (optional)</label>
+      <input id="idempotency_key" name="idempotency_key" class="portal-input">
+      <div class="portal-quick-actions">
+        <button type="submit" class="btn btn-primary">Submit for approval</button>
+        <a class="btn btn-secondary" href="{% url 'portal_ai_assistant' %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</section>
+{% endblock %}

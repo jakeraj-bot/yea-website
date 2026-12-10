@@ -48,7 +48,9 @@ def user_matches_portal(portal_type, user):
     if portal_type == "staff":
         return bool(get_staff_account(user))
     if portal_type == "admin":
-        return is_portal_admin(user)
+        from .ai_assistant import is_ai_assistant_user
+
+        return is_portal_admin(user) or is_ai_assistant_user(user)
     return False
 
 

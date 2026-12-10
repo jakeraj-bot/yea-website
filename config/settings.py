@@ -71,6 +71,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "portal.middleware.ParentLanguageMiddleware",
+    "portal.middleware.AIAssistantGuardMiddleware",
     "portal.middleware.PortalActivityMiddleware",
 ]
 
@@ -93,6 +94,7 @@ TEMPLATES = [
                 "core.context_processors.site_settings",
                 "core.context_processors.portal_deploy",
                 "portal.parent_i18n.parent_language_context",
+                "portal.ai_assistant.ai_template_flags",
             ],
         },
     },

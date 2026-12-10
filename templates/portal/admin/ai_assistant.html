@@ -1,0 +1,98 @@
+{% extends "portal/base.html" %}
+{% block portal_content %}
+<section class="page-hero portal-hero portal-hero-compact">
+  <div class="container">
+    <h1>AI Administrative Assistant</h1>
+    <p class="lead">View-only assistant. Jakera Jacobs is the only person who can approve proposed actions.</p>
+  </div>
+</section>
+<section class="page-content">
+  <div class="container">
+    <div class="portal-stat-row">
+      <div class="portal-stat card">
+        <span class="portal-stat-label">Assistant</span>
+        <strong class="portal-stat-value">{% if ai_account %}{{ ai_account.display_name }}{% else %}Not created{% endif %}</strong>
+        <p class="form-note">{% if ai_account %}{% if ai_account.ai_suspended or not ai_account.is_active %}Suspended{% else %}Active{% endif %} · {{ ai_account.login_username }}{% else %}Run create_ai_assistant on the server.{% endif %}</p>
+      </div>
+      <div class="portal-stat card">
+        <span class="portal-stat-label">Approver</span>
+        <strong class="portal-stat-value">{% if ai_approver %}{{ ai_approver.get_full_name|default:ai_approver.username }}{% else %}Not set{% endif %}</strong>
+        <p class="form-note">No other staff can approve AI requests.</p>
+      </div>
+      <div class="portal-stat card">
+        <span class="portal-stat-label">Pending</span>
+        <strong class="portal-stat-value">{{ ai_pending_count }}</strong>
+      </div>
+    </div>
+
+    {% if can_approve_ai_requests and ai_account %}
+    <form method="post" action="{% url 'portal_ai_account_suspend' %}" class="portal-quick-actions">
+      {% csrf_token %}
+      {% if ai_account.ai_suspended or not ai_account.is_active %}
+      <button type="submit" name="suspend" value="0" class="btn btn-primary">Restore AI assistant</button>
+      {% else %}
+      <button type="submit" name="suspend" value="1" class="btn btn-secondary">Suspend AI assistant now</button>
+      {% endif %}
+    </form>
+    {% endif %}
+
+    {% if is_ai_assistant %}
+    <p class="portal-quick-actions"><a class="btn btn-primary" href="{% url 'portal_ai_request_create' %}">Propose an action</a></p>
+    {% endif %}
+
+    <form method="get" class="portal-toolbar">
+      <label class="visually-hidden" for="ai-status">Status</label>
+      <select id="ai-status" name="status" class="portal-select" onchange="this.form.submit()">
+        <option value="">All statuses</option>
+        {% for value, label in ai_statuses %}
+        <option value="{{ value }}"{% if status_filter == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </form>
+
+    <div class="portal-table-wrap card">
+      <table class="portal-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Category</th>
+            <th>Submitted</th>
+            <th>Proposed action</th>
+            <th>Records</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in requests %}
+          <tr>
+            <td><a href="{% url 'portal_ai_request_detail' public_id=row.public_id %}">{{ row.public_id }}</a></td>
+            <td>{{ row.get_category_display }}</td>
+            <td>{{ row.submitted_at }}</td>
+            <td>{{ row.proposed_action }}</td>
+            <td>{{ row.object_label|default:row.object_type }}</td>
+            <td>{{ row.get_status_display }}{% if row.stale %} · stale{% endif %}</td>
+            <td><a class="btn btn-secondary btn-sm" href="{% url 'portal_ai_request_detail' public_id=row.public_id %}">Open</a></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="7">No AI requests yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if can_approve_ai_requests %}
+    <section class="card">
+      <h2>Recent audit</h2>
+      <ul class="portal-alert-list">
+        {% for event in audit_events %}
+        <li>{{ event.created_at }} · {{ event.actor_name }} · {{ event.event_type }}{% if event.request %} · {{ event.request.public_id }}{% endif %} — {{ event.details }}</li>
+        {% empty %}
+        <li>No AI audit events yet.</li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

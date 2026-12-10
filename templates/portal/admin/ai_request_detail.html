@@ -1,0 +1,61 @@
+{% extends "portal/base.html" %}
+{% block portal_content %}
+<section class="page-hero portal-hero portal-hero-compact">
+  <div class="container">
+    <h1>{{ ai_request.public_id }}</h1>
+    <p class="lead">{{ ai_request.get_category_display }} · {{ ai_request.get_status_display }}{% if ai_request.stale %} · needs review again{% endif %}</p>
+  </div>
+</section>
+<section class="page-content">
+  <div class="container">
+    {% if request_stale %}
+    <div class="portal-callout card portal-callout-muted">
+      <p>The underlying record changed after this request was written. Approve it only after you review the new values.</p>
+    </div>
+    {% endif %}
+    <section class="card">
+      <dl class="portal-dl">
+        <dt>Submitted</dt><dd>{{ ai_request.submitted_at }}</dd>
+        <dt>Proposed action</dt><dd>{{ ai_request.proposed_action }}</dd>
+        <dt>Affected records</dt><dd>{{ ai_request.object_label|default:"—" }} {{ ai_request.object_type }} {{ ai_request.object_id }}</dd>
+        <dt>Original information</dt><dd><pre>{{ ai_request.original_payload }}</pre></dd>
+        <dt>Proposed update</dt><dd><pre>{{ ai_request.proposed_payload }}</pre></dd>
+        <dt>Reason</dt><dd>{{ ai_request.reason|default:"—" }}</dd>
+        <dt>Impact</dt><dd>{{ ai_request.impact_note|default:"—" }}</dd>
+        <dt>Approval status</dt><dd>{{ ai_request.get_status_display }}</dd>
+        <dt>Reviewed</dt><dd>{% if ai_request.reviewed_at %}{{ ai_request.reviewed_at }} by {{ ai_request.reviewed_by }}{% else %}—{% endif %}</dd>
+        <dt>Review note</dt><dd>{{ ai_request.review_note|default:"—" }}</dd>
+        <dt>Executed</dt><dd>{{ ai_request.executed_at|default:"—" }}</dd>
+        <dt>Execution error</dt><dd>{{ ai_request.execution_error|default:"—" }}</dd>
+      </dl>
+    </section>
+
+    {% if can_approve_ai_requests %}
+    <form method="post" action="{% url 'portal_ai_request_review' public_id=ai_request.public_id %}" class="card portal-form">
+      {% csrf_token %}
+      <label for="review_note">Note</label>
+      <textarea id="review_note" name="review_note" class="portal-input" rows="3">{{ ai_request.review_note }}</textarea>
+      <div class="portal-quick-actions">
+        <button type="submit" name="action" value="approve" class="btn btn-primary">Approve and run</button>
+        <button type="submit" name="action" value="revise" class="btn btn-secondary">Request revision</button>
+        <button type="submit" name="action" value="reject" class="btn btn-secondary">Reject</button>
+      </div>
+    </form>
+    {% if ai_request.status != 'executed' and ai_request.status != 'reversed' %}
+    <form method="post" action="{% url 'portal_ai_request_cancel' public_id=ai_request.public_id %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-secondary">Cancel request</button>
+    </form>
+    {% endif %}
+    {% if ai_request.status == 'executed' and ai_request.category == 'enrollment' %}
+    <form method="post" action="{% url 'portal_ai_request_reverse' public_id=ai_request.public_id %}">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-secondary">Reverse enrollment change</button>
+    </form>
+    {% endif %}
+    {% endif %}
+
+    <p><a href="{% url 'portal_ai_assistant' %}">Back to AI assistant</a></p>
+  </div>
+</section>
+{% endblock %}

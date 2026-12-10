@@ -810,13 +810,27 @@ def _portal_context(area, page_title, **extra):
         from .page_guides import page_guide_from_context
 
         context["page_guide"] = page_guide_from_context(context)
-    if area == "admin":
+    request_obj = extra.get("request")
+    ai_session = False
+    if request_obj is not None:
+        from .ai_assistant import is_ai_assistant_user
+
+        ai_session = is_ai_assistant_user(getattr(request_obj, "user", None))
+    if area == "admin" and not ai_session:
         context.setdefault("can_approve_applications", True)
         context.setdefault("can_approve_waitlist", True)
         context.setdefault("can_edit_applications", True)
         context.setdefault("can_see_billing", True)
         context.setdefault("can_delete_attendance", True)
         context.setdefault("can_manage_outside_programs", True)
+    if ai_session:
+        context["can_approve_applications"] = False
+        context["can_approve_waitlist"] = False
+        context["can_edit_applications"] = False
+        context["can_delete_attendance"] = False
+        context["can_manage_outside_programs"] = False
+        context["can_add_charge"] = False
+        context["can_see_billing"] = True
     if area == "staff":
         context.setdefault("can_see_billing", True)
         context.setdefault("can_delete_attendance", False)
@@ -837,7 +851,7 @@ def _staff_unit(request=None):
 def _staff_context(page_title, request=None, **extra):
     unit = _staff_unit(request)
     staff_unit = unit.name if unit else "School 18"
-    ctx = _portal_context("staff", page_title, staff_unit=staff_unit, **extra)
+    ctx = _portal_context("staff", page_title, staff_unit=staff_unit, request=request, **extra)
     if extra.get("school_options") is None and unit and _portal_data_live():
         from .member_admin import known_school_names
 
@@ -4735,6 +4749,7 @@ def admin_page(request, page):
     context = _portal_context(
         "admin",
         page.replace("-", " ").title(),
+        request=request,
         admin_page_slug=page,
         show_add_program=show_add_program,
         show_add_unit=show_add_unit,

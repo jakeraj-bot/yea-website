@@ -4,6 +4,8 @@ from .forms import DjangoAdminAuthenticationForm
 from .models import (
     AttendanceRecord,
     PortalActivityEvent,
+    PortalAIAuditEvent,
+    PortalAIRequest,
     PortalBillingDefaultRule,
     PortalOrgSetting,
     PortalOutsideProgram,
@@ -193,6 +195,69 @@ class PortalActivityEventAdmin(admin.ModelAdmin):
         "details",
         "delete_reason",
     )
+
+
+@admin.register(PortalAIRequest)
+class PortalAIRequestAdmin(admin.ModelAdmin):
+    list_display = ("public_id", "category", "status", "submitted_at", "reviewed_by")
+    list_filter = ("status", "category")
+    search_fields = ("public_id", "proposed_action", "object_label")
+    readonly_fields = (
+        "public_id",
+        "category",
+        "status",
+        "submitted_at",
+        "proposed_action",
+        "object_type",
+        "object_id",
+        "object_label",
+        "original_payload",
+        "proposed_payload",
+        "reason",
+        "impact_note",
+        "snapshot_hash",
+        "idempotency_key",
+        "submitted_by",
+        "reviewed_by",
+        "reviewed_at",
+        "review_note",
+        "executed_at",
+        "execution_error",
+        "cancelled_at",
+        "reversed_at",
+        "stale",
+    )
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PortalAIAuditEvent)
+class PortalAIAuditEventAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "actor_name", "event_type", "request")
+    list_filter = ("event_type",)
+    search_fields = ("actor_name", "details", "event_type")
+    readonly_fields = (
+        "created_at",
+        "actor",
+        "actor_username",
+        "actor_name",
+        "actor_role",
+        "event_type",
+        "request",
+        "details",
+        "page_path",
+        "ip_address",
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(PortalOrgSetting)

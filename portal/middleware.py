@@ -33,6 +33,55 @@ class ParentLanguageMiddleware:
         return response
 
 
+class AIAssistantGuardMiddleware:
+    """Fence the AI assistant: view-only except proposing requests. No self-approval."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from django.contrib import messages
+        from django.http import HttpResponseForbidden
+        from django.shortcuts import redirect
+
+        from .ai_assistant import (
+            is_ai_account,
+            is_ai_suspended,
+            log_ai_event,
+            path_is_allowed_ai_write,
+            path_is_blocked_get,
+        )
+        from .staff_auth import get_staff_account_any
+
+        user = getattr(request, "user", None)
+        account = get_staff_account_any(user) if user and getattr(user, "is_authenticated", False) else None
+        if not is_ai_account(account):
+            return self.get_response(request)
+        path = request.path or ""
+        if is_ai_suspended(user):
+            if path.startswith("/portal/admin/logout/") or path.startswith("/portal/staff/logout/"):
+                return self.get_response(request)
+            log_ai_event(request, event_type="access_blocked", details="Suspended AI assistant.")
+            return HttpResponseForbidden("The AI assistant account is suspended.")
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not path_is_allowed_ai_write(path):
+            log_ai_event(
+                request,
+                event_type="write_blocked",
+                details=f"Blocked {request.method} {path}. Propose a request for Jakera instead.",
+            )
+            if request.headers.get("HX-Request") or request.headers.get("X-Requested-With"):
+                return HttpResponseForbidden("The AI assistant cannot change records directly.")
+            messages.error(
+                request,
+                "The AI assistant cannot change records directly. Submit a request for Jakera Jacobs to approve.",
+            )
+            return redirect("portal_ai_assistant")
+        if request.method in {"GET", "HEAD"} and path_is_blocked_get(path):
+            log_ai_event(request, event_type="read_blocked", details=f"Blocked GET {path}.")
+            return HttpResponseForbidden("This record is not available to the AI assistant.")
+        return self.get_response(request)
+
+
 class PortalActivityMiddleware:
     """Log successful portal writes that views did not log explicitly."""
 

@@ -393,6 +393,14 @@ class PortalStaffAccount(models.Model):
     )
     charge_type_permissions = models.JSONField(default=dict, blank=True)
     is_active = models.BooleanField(default=True)
+    is_ai_account = models.BooleanField(
+        default=False,
+        help_text="Dedicated YEA AI Administrative Assistant. View-only; changes need Jakera's approval.",
+    )
+    ai_suspended = models.BooleanField(
+        default=False,
+        help_text="Immediately blocks the AI assistant from signing in or proposing actions.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1483,6 +1491,22 @@ class PortalOrgSetting(models.Model):
             "balance still work."
         ),
     )
+    ai_approver = models.ForeignKey(
+        "auth.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_assistant_approver_org",
+        help_text="Only this person (Jakera Jacobs) may approve AI assistant requests.",
+    )
+    ai_assistant_user = models.ForeignKey(
+        "auth.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_assistant_org",
+        help_text="The dedicated YEA AI Administrative Assistant login.",
+    )
 
     class Meta:
         verbose_name = "Portal organization setting"
@@ -1545,5 +1569,132 @@ class PortalOutsideProgram(models.Model):
         if self.charge_amount is None:
             return "—"
         return f"${self.charge_amount:.2f}"
+
+
+class PortalAIRequest(models.Model):
+    """Proposed AI assistant action. Never executes until the designated approver says so."""
+
+    CATEGORY_ENROLLMENT = "enrollment"
+    CATEGORY_STUDENT_ATTENDANCE = "student_attendance"
+    CATEGORY_EMPLOYEE_ATTENDANCE = "employee_attendance"
+    CATEGORY_TASK = "task"
+    CATEGORY_COMMUNICATION = "communication"
+    CATEGORY_BILLING = "billing_correction"
+    CATEGORY_SCHEDULE = "program_schedule"
+    CATEGORY_REPORT = "report"
+    CATEGORY_RECOMMENDATION = "recommendation"
+    CATEGORY_CHOICES = [
+        (CATEGORY_ENROLLMENT, "Enrollment"),
+        (CATEGORY_STUDENT_ATTENDANCE, "Student attendance"),
+        (CATEGORY_EMPLOYEE_ATTENDANCE, "Employee attendance"),
+        (CATEGORY_TASK, "Administrative task"),
+        (CATEGORY_COMMUNICATION, "Parent or staff communication"),
+        (CATEGORY_BILLING, "Billing correction"),
+        (CATEGORY_SCHEDULE, "Program schedule"),
+        (CATEGORY_REPORT, "Report"),
+        (CATEGORY_RECOMMENDATION, "Recommendation"),
+    ]
+
+    STATUS_DRAFT = "draft"
+    STATUS_PENDING = "pending_approval"
+    STATUS_APPROVED = "approved"
+    STATUS_REJECTED = "rejected"
+    STATUS_EXECUTED = "executed"
+    STATUS_FAILED = "failed"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_REVERSED = "reversed"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_PENDING, "Pending Approval"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REJECTED, "Rejected"),
+        (STATUS_EXECUTED, "Executed"),
+        (STATUS_FAILED, "Failed"),
+        (STATUS_CANCELLED, "Cancelled"),
+        (STATUS_REVERSED, "Reversed"),
+    ]
+
+    public_id = models.CharField(max_length=32, unique=True, db_index=True)
+    category = models.CharField(max_length=32, choices=CATEGORY_CHOICES)
+    status = models.CharField(max_length=32, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    proposed_action = models.CharField(max_length=255)
+    object_type = models.CharField(max_length=64, blank=True)
+    object_id = models.CharField(max_length=64, blank=True)
+    object_label = models.CharField(max_length=255, blank=True)
+    original_payload = models.JSONField(default=dict, blank=True)
+    proposed_payload = models.JSONField(default=dict, blank=True)
+    reason = models.TextField(blank=True)
+    impact_note = models.TextField(blank=True)
+    snapshot_hash = models.CharField(max_length=64, blank=True)
+    idempotency_key = models.CharField(max_length=64, blank=True, db_index=True)
+    submitted_by = models.ForeignKey(
+        "auth.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_requests_submitted",
+    )
+    reviewed_by = models.ForeignKey(
+        "auth.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_requests_reviewed",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True)
+    executed_at = models.DateTimeField(null=True, blank=True)
+    execution_error = models.TextField(blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    reversed_at = models.DateTimeField(null=True, blank=True)
+    stale = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-submitted_at"]
+
+    def __str__(self):
+        return f"{self.public_id} · {self.get_category_display()} · {self.get_status_display()}"
+
+
+class PortalAIAuditEvent(models.Model):
+    """Append-only AI assistant audit. The AI account cannot edit or delete these rows."""
+
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    actor = models.ForeignKey(
+        "auth.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_audit_events",
+    )
+    actor_username = models.CharField(max_length=150, blank=True)
+    actor_name = models.CharField(max_length=200, blank=True)
+    actor_role = models.CharField(max_length=64, blank=True)
+    event_type = models.CharField(max_length=64)
+    request = models.ForeignKey(
+        PortalAIRequest,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_events",
+    )
+    details = models.TextField(blank=True)
+    page_path = models.CharField(max_length=255, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.created_at} · {self.event_type}"
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise PermissionError("AI audit events cannot be edited.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("AI audit events cannot be deleted.")
 
 
