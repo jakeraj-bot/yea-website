@@ -15,7 +15,7 @@ GUIDES = {
             },
             {
                 "title": "Before a change runs",
-                "body": "Open the request. Check original vs proposed values, the reason, and the impact note. If the record changed, it must be reviewed again. Approve and run only the specific action on that request. Attendance, billing, tasks, and schedules stay at Approved – Manual Action Required until you complete them in the existing screens.",
+                "body": "Open the request. Check original vs proposed values, the reason, and the impact note. If the record changed, it must be reviewed again. Approve and run only the specific action on that request. Attendance, billing, tasks, schedules, and parent or staff emails stay at Approved – Manual Action Required until you complete them in the existing screens. Approved emails are not sent automatically.",
             },
             {
                 "title": "Who can change the approver",

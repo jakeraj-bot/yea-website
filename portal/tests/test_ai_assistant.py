@@ -1,14 +1,21 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.test import TestCase, override_settings
+from django.db import connection, transaction
+from django.db.utils import OperationalError
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from portal.ai_assistant import (
     ROLE_AI_ASSISTANT,
     can_approve_ai_requests,
+    decide_ai_request,
     is_ai_assistant_user,
+    redact_error_text,
     redact_text,
     submit_ai_request,
 )
@@ -17,6 +24,7 @@ from portal.models import (
     PortalAIRequest,
     PortalFamily,
     PortalOrgSetting,
+    PortalParentAccount,
     PortalStaffAccount,
     PortalUnit,
 )
@@ -64,6 +72,12 @@ class AIAssistantTests(TestCase):
             status="Active",
             program_label="After-School",
         )
+        self.parent_user = User.objects.create_user(
+            username="parent:queue",
+            password="ParentPass123456",
+            email="parent@example.com",
+        )
+        PortalParentAccount.objects.create(user=self.parent_user, family=self.family)
 
     def _login(self, user, area="admin"):
         self.client.force_login(user)
@@ -284,19 +298,16 @@ class AIAssistantTests(TestCase):
         self.assertEqual(first.pk, second.pk)
 
     def test_communication_rejects_invalid_recipients(self):
-        row, _ = submit_ai_request(
-            self.ai_user,
-            category=PortalAIRequest.CATEGORY_COMMUNICATION,
-            proposed_action="Email parents",
-            proposed_payload={"recipients": "not-an-email", "body": "Hello", "subject": "Hi"},
+        with self.assertRaises(ValueError):
+            submit_ai_request(
+                self.ai_user,
+                category=PortalAIRequest.CATEGORY_COMMUNICATION,
+                proposed_action="Email parents",
+                proposed_payload={"recipients": "not-an-email", "body": "Hello", "subject": "Hi"},
+            )
+        self.assertFalse(
+            PortalAIRequest.objects.filter(category=PortalAIRequest.CATEGORY_COMMUNICATION).exists()
         )
-        self._login(self.admin_user)
-        self.client.post(
-            reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
-            {"action": "approve"},
-        )
-        row.refresh_from_db()
-        self.assertEqual(row.status, PortalAIRequest.STATUS_FAILED)
 
     def test_sensitive_text_is_redacted(self):
         self.assertIn("[redacted]", redact_text("SSN 123-45-6789"))
@@ -364,10 +375,6 @@ class AIAssistantTests(TestCase):
 
     def test_parent_staff_admin_logins_still_work(self):
         User = get_user_model()
-        parent = User.objects.create_user(username="parent:test", password="ParentPass123456")
-        from portal.models import PortalParentAccount
-
-        PortalParentAccount.objects.create(user=parent, family=self.family)
         staff = User.objects.create_user(username="staff:unit18", password="StaffPass123456")
         PortalStaffAccount.objects.create(
             user=staff,
@@ -376,7 +383,7 @@ class AIAssistantTests(TestCase):
             role="Unit director",
             is_active=True,
         )
-        self._login(parent, "parent")
+        self._login(self.parent_user, "parent")
         self.assertEqual(self.client.get(reverse("portal_parent_page", kwargs={"page": "dashboard"})).status_code, 200)
         self._login(staff, "staff")
         self.assertEqual(self.client.get(reverse("portal_staff_page", kwargs={"page": "dashboard"})).status_code, 200)
@@ -438,6 +445,10 @@ class AIAssistantTests(TestCase):
             reverse("portal_admin_family_pickup", kwargs={"family_slug": self.family.slug}),
             reverse("portal_staff_medical_report"),
             reverse("portal_admin_data_report", kwargs={"report_slug": "stripe-settlement"}) + "?format=csv",
+            reverse("portal_admin_data_report", kwargs={"report_slug": "member-information"}) + "?format=csv",
+            reverse("portal_admin_member_information_report"),
+            reverse("portal_admin_emergency_contact_report"),
+            reverse("portal_staff_emergency_contact_report"),
             "/admin/",
             reverse("portal_parent_page", kwargs={"page": "dashboard"}),
             reverse("portal_staff_unit_switch") + "?unit_slug=school-18",
@@ -511,7 +522,7 @@ class AIAssistantTests(TestCase):
         self.ai_account.refresh_from_db()
         self.assertFalse(self.ai_account.ai_suspended)
 
-    def test_unique_public_ids_and_communication_sends_once(self):
+    def test_unique_public_ids_and_communication_stays_manual(self):
         ids = {
             submit_ai_request(self.ai_user, category=PortalAIRequest.CATEGORY_TASK, proposed_action=f"Task {index}")[0].public_id
             for index in range(5)
@@ -528,9 +539,24 @@ class AIAssistantTests(TestCase):
         with patch("core.email_service.send_site_email", return_value=1) as send_mail:
             self.assertEqual(self.client.post(url, {"action": "approve"}).status_code, 302)
             self.assertEqual(self.client.post(url, {"action": "approve"}).status_code, 302)
-            self.assertEqual(send_mail.call_count, 1)
+            self.assertEqual(send_mail.call_count, 0)
         row.refresh_from_db()
-        self.assertEqual(row.status, PortalAIRequest.STATUS_EXECUTED)
+        self.assertEqual(row.status, PortalAIRequest.STATUS_MANUAL)
+
+    def test_communication_rejects_unrelated_recipient(self):
+        with self.assertRaises(ValueError) as raised:
+            submit_ai_request(
+                self.ai_user,
+                category=PortalAIRequest.CATEGORY_COMMUNICATION,
+                proposed_action="Email a stranger",
+                proposed_payload={"recipients": "outsider@example.com", "body": "Hello", "subject": "Hi"},
+            )
+        self.assertNotIn("outsider@example.com", str(raised.exception))
+        self.assertFalse(PortalAIRequest.objects.filter(category=PortalAIRequest.CATEGORY_COMMUNICATION).exists())
+
+    def test_error_text_redacts_emails(self):
+        self.assertIn("[redacted]", redact_error_text("failed for parent@example.com"))
+        self.assertNotIn("parent@example.com", redact_error_text("failed for parent@example.com"))
 
     def test_enrollment_invalid_status_fails_without_saving(self):
         row, _ = submit_ai_request(
@@ -552,3 +578,156 @@ class AIAssistantTests(TestCase):
     def test_reason_redacts_structured_secrets(self):
         self.assertEqual(redact_text("password: hunter2"), "[redacted]")
         self.assertIn("[redacted]", redact_text("Please use ssn: 123-45-6789 on file"))
+
+
+def _close_thread_connections():
+    connection.close()
+
+
+@override_settings(PORTAL_PREVIEW_MODE=False)
+class AIAssistantConcurrencyTests(TransactionTestCase):
+    """Simultaneous approval and unique-constraint coverage for SQLite and PostgreSQL."""
+
+    def setUp(self):
+        User = get_user_model()
+        self.unit = PortalUnit.objects.create(slug="school-18", name="School 18", is_active=True)
+        self.admin_user = User.objects.create_user(
+            username="admin:yeaadmin",
+            password="AdminPass123456",
+            first_name="Jakera",
+            last_name="Jacobs",
+        )
+        PortalStaffAccount.objects.create(
+            user=self.admin_user,
+            unit=self.unit,
+            display_name="Jakera Jacobs",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=True,
+        )
+        _create_ai_assistant()
+        self.ai_user = get_user_model().objects.get(username="admin:yea-ai")
+        self.family = PortalFamily.objects.create(
+            unit=self.unit,
+            slug="test-family",
+            name="Test Family",
+            primary_contact="Parent One",
+            status="Active",
+            program_label="After-School",
+        )
+
+    def _run_threads(self, worker, count=2):
+        with ThreadPoolExecutor(max_workers=count) as pool:
+            return list(pool.map(lambda _: worker(), range(count)))
+
+    def test_simultaneous_approval_executes_enrollment_once(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_ENROLLMENT,
+            proposed_action="Update contact",
+            object_type="family",
+            object_id=str(self.family.pk),
+            proposed_payload={"primary_contact": "Parent Two"},
+        )
+
+        def approve():
+            last = None
+            try:
+                for _attempt in range(8):
+                    try:
+                        return decide_ai_request(
+                            user=self.admin_user, public_id=row.public_id, action="approve"
+                        )
+                    except OperationalError as exc:
+                        last = exc
+                        time.sleep(0.05)
+                    except Exception as exc:
+                        return exc
+                return last
+            finally:
+                _close_thread_connections()
+
+        outcomes = self._run_threads(approve)
+        successes = [item for item in outcomes if not isinstance(item, Exception)]
+        failures = [item for item in outcomes if isinstance(item, Exception)]
+        self.assertEqual(len(successes), 1, outcomes)
+        self.assertEqual(len(failures), 1, outcomes)
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_EXECUTED)
+        self.family.refresh_from_db()
+        self.assertEqual(self.family.primary_contact, "Parent Two")
+
+    def test_simultaneous_submit_respects_open_idempotency(self):
+        def submit():
+            last = None
+            try:
+                for _attempt in range(8):
+                    try:
+                        return submit_ai_request(
+                            self.ai_user,
+                            category=PortalAIRequest.CATEGORY_TASK,
+                            proposed_action="Same concurrent task",
+                            idempotency_key="concurrent-task-1",
+                        )
+                    except OperationalError as exc:
+                        last = exc
+                        time.sleep(0.05)
+                    except Exception as exc:
+                        return exc
+                return last
+            finally:
+                _close_thread_connections()
+
+        outcomes = self._run_threads(submit)
+        rows = [item[0] for item in outcomes if isinstance(item, tuple)]
+        self.assertTrue(rows)
+        ids = {item.pk for item in rows}
+        self.assertEqual(len(ids), 1)
+        self.assertEqual(
+            PortalAIRequest.objects.filter(idempotency_key="concurrent-task-1").count(),
+            1,
+        )
+
+    def test_stale_check_sees_locked_family_row(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_ENROLLMENT,
+            proposed_action="Update contact",
+            object_type="family",
+            object_id=str(self.family.pk),
+            proposed_payload={"primary_contact": "Parent Two"},
+        )
+        first_holds_lock = Event()
+
+        def changer():
+            try:
+                with transaction.atomic():
+                    locked = PortalFamily.objects.select_for_update().get(pk=self.family.pk)
+                    first_holds_lock.set()
+                    time.sleep(0.2)
+                    locked.primary_contact = "Changed During Approve"
+                    locked.save(update_fields=["primary_contact"])
+            finally:
+                _close_thread_connections()
+
+        def approve():
+            try:
+                return decide_ai_request(user=self.admin_user, public_id=row.public_id, action="approve")
+            except Exception as exc:
+                return exc
+            finally:
+                _close_thread_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            change_future = pool.submit(changer)
+            self.assertTrue(first_holds_lock.wait(2))
+            approve_future = pool.submit(approve)
+            change_future.result(timeout=5)
+            approved = approve_future.result(timeout=5)
+
+        row.refresh_from_db()
+        self.family.refresh_from_db()
+        self.assertEqual(self.family.primary_contact, "Changed During Approve")
+        self.assertTrue(row.stale or isinstance(approved, Exception))
+        self.assertNotEqual(row.status, PortalAIRequest.STATUS_EXECUTED)
+        self.assertNotEqual(self.family.primary_contact, "Parent Two")

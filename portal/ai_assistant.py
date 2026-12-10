@@ -76,7 +76,7 @@ AI_ALLOWED_GET_PATTERNS = tuple(
         r"^/portal/admin/units/?$",
         r"^/portal/admin/program-calendar/?$",
         r"^/portal/admin/reports/?$",
-        r"^/portal/admin/reports/(ledger|balances|inactive-children|payments|plans|missing-plans|four-cs|member-information|scholarships|scheduled)/?$",
+        r"^/portal/admin/reports/(ledger|balances|inactive-children|payments|plans|missing-plans|four-cs|scholarships|scheduled)/?$",
         r"^/portal/admin/reports/print/(attendance|weekly-attendance|owed-weeks|four-cs-payout|financial)/?",
         r"^/portal/admin/reports/financial/?$",
         r"^/portal/admin/reports/print/owed-weeks/?$",
@@ -145,7 +145,6 @@ AI_ALLOWED_REPORT_SLUGS = {
     "plans",
     "missing-plans",
     "four-cs",
-    "member-information",
     "scholarships",
     "scheduled",
     "financial",
@@ -156,6 +155,7 @@ SENSITIVE_PAIR_RE = re.compile(
     r"bank|routing|account_number|card|cvc|cvv|iban|medical|diagnos|allerg|"
     r"background|cari|chri|credential|environ|stripe|secret_key)\b\s*[:=]\s*\S+"
 )
+EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)
 
 
 def _account(user):
@@ -213,9 +213,17 @@ def redact_text(value):
     text = SSN_RE.sub("[redacted]", text)
     text = CARD_RE.sub("[redacted]", text)
     text = SENSITIVE_PAIR_RE.sub("[redacted]", text)
-    if SENSITIVE_KEY_RE.search(text) and len(text) < 240:
+    if SENSITIVE_KEY_RE.search(text):
         return "[redacted]"
     return text[:4000]
+
+
+def redact_error_text(value):
+    """Redact secrets and email addresses from errors and audit details."""
+    text = redact_text(value)
+    if text == "[redacted]":
+        return text
+    return EMAIL_RE.sub("[redacted]", text)[:4000]
 
 
 def redact_value(value):
@@ -255,9 +263,10 @@ def log_ai_event(request=None, *, user=None, event_type, details="", ai_request=
         actor = getattr(request, "user", None)
     account = _account(actor) if actor else None
     if isinstance(details, str):
-        stored = redact_text(details)
+        stored = redact_error_text(details)
     else:
         stored = json.dumps(redact_value(details), default=str)[:4000]
+        stored = EMAIL_RE.sub("[redacted]", stored)[:4000]
     PortalAIAuditEvent.objects.create(
         actor=actor if actor and getattr(actor, "is_authenticated", False) else None,
         actor_username=display_username(getattr(actor, "username", "") or "")[:150],
@@ -335,6 +344,17 @@ def record_is_stale(ai_request):
     return snapshot_hash(current) != (ai_request.snapshot_hash or "")
 
 
+def lock_ai_target(ai_request):
+    """Lock the family/child row before stale checks or enrollment writes."""
+    from .models import PortalChild, PortalFamily
+
+    if ai_request.object_type == "family" and ai_request.object_id:
+        return PortalFamily.objects.select_for_update().filter(pk=ai_request.object_id).first()
+    if ai_request.object_type == "child" and ai_request.object_id:
+        return PortalChild.objects.select_for_update().filter(pk=ai_request.object_id).first()
+    return None
+
+
 def _clean_text(value, limit):
     text = CONTROL_RE.sub("", str(value or "")).strip()
     return text[:limit]
@@ -358,6 +378,33 @@ def validate_enrollment_payload(object_type, payload):
     raise ValueError("Enrollment update is missing an allowed field.")
 
 
+def authorized_portal_emails():
+    """Parent logins, enrollment contacts, and active staff — not arbitrary addresses."""
+    from enrollment.models import EnrollmentApplication
+
+    from .models import PortalParentAccount, PortalStaffAccount
+
+    emails = set()
+    for value in PortalParentAccount.objects.exclude(user__email="").values_list("user__email", flat=True):
+        cleaned = _clean_text(value, 254).lower()
+        if cleaned:
+            emails.add(cleaned)
+    for value in PortalStaffAccount.objects.filter(is_active=True, is_ai_account=False).exclude(
+        user__email=""
+    ).values_list("user__email", flat=True):
+        cleaned = _clean_text(value, 254).lower()
+        if cleaned:
+            emails.add(cleaned)
+    for row in EnrollmentApplication.objects.values_list(
+        "primary_email", "primary_email_address", "secondary_email_address"
+    ):
+        for value in row:
+            cleaned = _clean_text(value, 254).lower()
+            if cleaned and "@" in cleaned:
+                emails.add(cleaned)
+    return emails
+
+
 def parse_communication(ai_request):
     payload = ai_request.proposed_payload or {}
     recipients = payload.get("recipients") or []
@@ -368,13 +415,22 @@ def parse_communication(ai_request):
     if len(recipients) > 20:
         raise ValueError("Too many communication recipients.")
     cleaned = []
+    seen = set()
     for item in recipients:
         email = _clean_text(item, 254)
         try:
             validate_email(email)
         except ValidationError as exc:
             raise ValueError("Every communication recipient must be a valid email address.") from exc
+        key = email.lower()
+        if key in seen:
+            continue
+        seen.add(key)
         cleaned.append(email)
+    allowed = authorized_portal_emails()
+    for email in cleaned:
+        if email.lower() not in allowed:
+            raise ValueError("Every communication recipient must be an authorized portal parent or staff contact.")
     subject = _clean_text(payload.get("subject") or ai_request.proposed_action or "YEA notice", 200)
     if "\n" in subject or "\r" in subject:
         raise ValueError("Communication subject is not valid.")
@@ -409,6 +465,17 @@ def submit_ai_request(
     key = _clean_text(idempotency_key, 64)
     original = redact_value(original_payload or current_record_snapshot(object_type, object_id))
     proposed = redact_value(proposed_payload or {})
+    action_text = redact_text(_clean_text(proposed_action, 255))[:255]
+    reason_text = redact_text(reason)[:8000]
+    impact_text = redact_text(impact_note)[:4000]
+    if category == PortalAIRequest.CATEGORY_COMMUNICATION:
+        parse_communication(
+            PortalAIRequest(
+                proposed_payload=proposed,
+                proposed_action=action_text,
+                reason=reason_text,
+            )
+        )
     last_error = None
     for _attempt in range(8):
         try:
@@ -434,14 +501,14 @@ def submit_ai_request(
                     public_id=next_public_id(),
                     category=category,
                     status=status or PortalAIRequest.STATUS_PENDING,
-                    proposed_action=_clean_text(proposed_action, 255),
+                    proposed_action=action_text,
                     object_type=_clean_text(object_type, 64),
                     object_id=_clean_text(object_id, 64),
-                    object_label=_clean_text(object_label, 255),
+                    object_label=redact_text(_clean_text(object_label, 255))[:255],
                     original_payload=original,
                     proposed_payload=proposed,
-                    reason=redact_text(reason)[:8000],
-                    impact_note=redact_text(impact_note)[:4000],
+                    reason=reason_text,
+                    impact_note=impact_text,
                     snapshot_hash=snapshot_hash(original),
                     idempotency_key=key,
                     submitted_by=user,
@@ -458,13 +525,12 @@ def execute_ai_request(ai_request):
 
     Returns (status, message).
     """
-    from core.email_service import send_site_email
-
     from .models import PortalChild, PortalFamily
 
     category = ai_request.category
     if category in PROHIBITED_CATEGORIES:
         raise ValueError("This action is prohibited.")
+    target = lock_ai_target(ai_request)
     if record_is_stale(ai_request):
         raise StaleRequestError("The underlying record changed. Review this request again.")
     if category == PortalAIRequest.CATEGORY_RECOMMENDATION:
@@ -477,32 +543,26 @@ def execute_ai_request(ai_request):
         PortalAIRequest.CATEGORY_BILLING,
         PortalAIRequest.CATEGORY_SCHEDULE,
         PortalAIRequest.CATEGORY_STUDENT_ATTENDANCE,
+        PortalAIRequest.CATEGORY_COMMUNICATION,
     }:
+        if category == PortalAIRequest.CATEGORY_COMMUNICATION:
+            recipients, _subject, _body = parse_communication(ai_request)
+            return (
+                PortalAIRequest.STATUS_MANUAL,
+                (
+                    "Approved. Send this from Email parents in the portal; "
+                    f"{len(recipients)} authorized recipient(s) were recorded. "
+                    "Nothing was emailed automatically."
+                ),
+            )
         return (
             PortalAIRequest.STATUS_MANUAL,
             "Approved. Manual action is required in the existing portal screens; nothing was changed automatically.",
         )
-    if category == PortalAIRequest.CATEGORY_COMMUNICATION:
-        if ai_request.executed_at:
-            raise ValueError("This communication was already sent.")
-        recipients, subject, body = parse_communication(ai_request)
-        claimed = PortalAIRequest.objects.filter(
-            pk=ai_request.pk,
-            status=PortalAIRequest.STATUS_APPROVED,
-            executed_at__isnull=True,
-        ).update(executed_at=timezone.now())
-        if claimed != 1:
-            raise ValueError("This communication was already sent.")
-        try:
-            sent = send_site_email(subject, body, recipients, fail_silently=False)
-        except Exception:
-            PortalAIRequest.objects.filter(pk=ai_request.pk).update(executed_at=None)
-            raise
-        return PortalAIRequest.STATUS_EXECUTED, f"Sent communication to {sent} recipient(s)."
     if category == PortalAIRequest.CATEGORY_ENROLLMENT:
         fields = validate_enrollment_payload(ai_request.object_type, ai_request.proposed_payload)
         if ai_request.object_type == "family" and ai_request.object_id:
-            family = PortalFamily.objects.select_for_update().filter(pk=ai_request.object_id).first()
+            family = target or PortalFamily.objects.select_for_update().filter(pk=ai_request.object_id).first()
             if not family:
                 raise ValueError("Family was not found.")
             for key, value in fields.items():
@@ -511,7 +571,7 @@ def execute_ai_request(ai_request):
             ai_request.applied_fields = list(fields)
             return PortalAIRequest.STATUS_EXECUTED, f"Updated family {family.name}."
         if ai_request.object_type == "child" and ai_request.object_id:
-            child = PortalChild.objects.select_for_update().filter(pk=ai_request.object_id).first()
+            child = target or PortalChild.objects.select_for_update().filter(pk=ai_request.object_id).first()
             if not child:
                 raise ValueError("Child was not found.")
             child.grade = fields["grade"]
@@ -624,6 +684,7 @@ def decide_ai_request(*, user, public_id, action, note="", request=None):
             return row, f"Sent {row.public_id} back for revision."
         if action != "approve":
             raise ValueError("Choose approve, reject, or request a revision.")
+        lock_ai_target(row)
         if record_is_stale(row):
             PortalAIRequest.objects.filter(pk=row.pk, status=PortalAIRequest.STATUS_PENDING).update(
                 stale=True,
@@ -662,11 +723,17 @@ def decide_ai_request(*, user, public_id, action, note="", request=None):
             except Exception as exc:
                 PortalAIRequest.objects.filter(pk=row.pk).update(
                     status=PortalAIRequest.STATUS_FAILED,
-                    execution_error=redact_text(str(exc))[:4000],
+                    execution_error=redact_error_text(str(exc))[:4000],
                     executed_at=None,
                 )
                 row.refresh_from_db()
-                log_ai_event(request, user=user, event_type="request_failed", details=redact_text(str(exc))[:1000], ai_request=row)
+                log_ai_event(
+                    request,
+                    user=user,
+                    event_type="request_failed",
+                    details=redact_error_text(str(exc))[:1000],
+                    ai_request=row,
+                )
                 fail_error = exc
             else:
                 updates = {

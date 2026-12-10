@@ -27,3 +27,40 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run Django test suite
         run: python manage.py test --verbosity=1
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: yea_test
+          POSTGRES_USER: yea
+          POSTGRES_PASSWORD: yea
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DJANGO_SECRET_KEY: ci-test-secret-not-for-production
+      DJANGO_DEBUG: "True"
+      PORTAL_PREVIEW_MODE: "False"
+      ALLOW_PORTAL_DEMO_SEED: "False"
+      ALLOW_PORTAL_PRACTICE: "False"
+      STAGING_SITE: "False"
+      DATABASE_URL: postgres://yea:yea@localhost:5432/yea_test
+      EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
+      STRIPE_SECRET_KEY: ""
+      STRIPE_WEBHOOK_SECRET: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: pip install -r requirements.txt
+      - name: Run AI assistant tests on PostgreSQL
+        run: python manage.py test portal.tests.test_ai_assistant --verbosity=2
