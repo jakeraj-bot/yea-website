@@ -31,7 +31,7 @@
       </dl>
     </section>
 
-    {% if can_approve_ai_requests %}
+    {% if can_approve_ai_requests and ai_request_open %}
     <form method="post" action="{% url 'portal_ai_request_review' public_id=ai_request.public_id %}" class="card portal-form">
       {% csrf_token %}
       <label for="review_note">Note</label>
@@ -42,18 +42,18 @@
         <button type="submit" name="action" value="reject" class="btn btn-secondary">Reject</button>
       </div>
     </form>
-    {% if ai_request.status != 'executed' and ai_request.status != 'reversed' %}
+    {% endif %}
+    {% if can_approve_ai_requests and ai_request_cancellable %}
     <form method="post" action="{% url 'portal_ai_request_cancel' public_id=ai_request.public_id %}">
       {% csrf_token %}
       <button type="submit" class="btn btn-secondary">Cancel request</button>
     </form>
     {% endif %}
-    {% if ai_request.status == 'executed' and ai_request.category == 'enrollment' %}
+    {% if can_approve_ai_requests and ai_request.status == 'executed' and ai_request.category == 'enrollment' %}
     <form method="post" action="{% url 'portal_ai_request_reverse' public_id=ai_request.public_id %}">
       {% csrf_token %}
       <button type="submit" class="btn btn-secondary">Reverse enrollment change</button>
     </form>
-    {% endif %}
     {% endif %}
 
     <p><a href="{% url 'portal_ai_assistant' %}">Back to AI assistant</a></p>

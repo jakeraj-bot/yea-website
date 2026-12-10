@@ -208,6 +208,24 @@ def can_view_ai_audit(user):
     return can_approve_ai_requests(user)
 
 
+def ai_request_is_open_for_decision(row):
+    """Approve / reject / revise are only valid on these statuses."""
+    return getattr(row, "status", "") in {
+        PortalAIRequest.STATUS_PENDING,
+        PortalAIRequest.STATUS_APPROVED,
+        PortalAIRequest.STATUS_FAILED,
+    }
+
+
+def ai_request_can_be_cancelled(row):
+    return getattr(row, "status", "") in {
+        PortalAIRequest.STATUS_PENDING,
+        PortalAIRequest.STATUS_DRAFT,
+        PortalAIRequest.STATUS_APPROVED,
+        PortalAIRequest.STATUS_FAILED,
+    }
+
+
 def redact_text(value):
     text = CONTROL_RE.sub("", str(value or ""))
     text = SSN_RE.sub("[redacted]", text)
@@ -686,8 +704,11 @@ def decide_ai_request(*, user, public_id, action, note="", request=None):
             raise ValueError("Choose approve, reject, or request a revision.")
         lock_ai_target(row)
         if record_is_stale(row):
+            current = current_record_snapshot(row.object_type, row.object_id) or {}
             PortalAIRequest.objects.filter(pk=row.pk, status=PortalAIRequest.STATUS_PENDING).update(
                 stale=True,
+                original_payload=redact_value(current),
+                snapshot_hash=snapshot_hash(current) if current else "",
                 review_note=note or "Underlying record changed. Review again before it can run.",
             )
             row.refresh_from_db()

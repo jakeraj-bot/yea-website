@@ -8,6 +8,8 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from .ai_assistant import (
     ROLE_AI_ASSISTANT,
     StaleRequestError,
+    ai_request_can_be_cancelled,
+    ai_request_is_open_for_decision,
     approver_login_required,
     can_approve_ai_requests,
     can_manage_ai_account,
@@ -126,7 +128,11 @@ def ai_request_detail(request, public_id):
             request,
             row.public_id,
             ai_request=row,
-            request_stale=record_is_stale(row),
+            request_stale=bool(
+                (row.stale or record_is_stale(row)) and ai_request_is_open_for_decision(row)
+            ),
+            ai_request_open=ai_request_is_open_for_decision(row),
+            ai_request_cancellable=ai_request_can_be_cancelled(row),
             request_audit=request_audit,
         ),
     )

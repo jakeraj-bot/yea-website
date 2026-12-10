@@ -213,6 +213,12 @@ class AIAssistantTests(TestCase):
         )
         row.refresh_from_db()
         self.assertEqual(row.status, PortalAIRequest.STATUS_MANUAL)
+        detail = self.client.get(reverse("portal_ai_request_detail", kwargs={"public_id": row.public_id}))
+        self.assertContains(detail, "Approved – Manual Action Required")
+        self.assertNotContains(detail, 'name="action" value="approve"')
+        self.assertNotContains(detail, 'name="action" value="revise"')
+        self.assertNotContains(detail, "Cancel request")
+        self.assertNotContains(detail, 'name="action" value="reject"')
 
     def test_duplicate_approval_does_not_execute_twice(self):
         row, _ = submit_ai_request(
@@ -246,6 +252,9 @@ class AIAssistantTests(TestCase):
         self.family.primary_contact = "Changed Later"
         self.family.save(update_fields=["primary_contact"])
         self._login(self.admin_user)
+        before = self.client.get(reverse("portal_ai_request_detail", kwargs={"public_id": row.public_id}))
+        self.assertContains(before, "The underlying record changed after this request was written")
+        self.assertContains(before, 'name="action" value="approve"')
         self.client.post(
             reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
             {"action": "approve"},
@@ -255,6 +264,37 @@ class AIAssistantTests(TestCase):
         self.assertEqual(row.status, PortalAIRequest.STATUS_PENDING)
         self.family.refresh_from_db()
         self.assertEqual(self.family.primary_contact, "Changed Later")
+        detail = self.client.get(reverse("portal_ai_request_detail", kwargs={"public_id": row.public_id}))
+        self.assertContains(detail, "needs review again")
+        self.assertContains(detail, "The underlying record changed after this request was written")
+        self.assertContains(detail, 'name="action" value="approve"')
+        self.assertContains(detail, "Changed Later")
+        second = self.client.post(
+            reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
+            {"action": "approve"},
+        )
+        self.assertEqual(second.status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_EXECUTED)
+        self.assertFalse(row.stale)
+        self.family.refresh_from_db()
+        self.assertEqual(self.family.primary_contact, "Parent Two")
+        done = self.client.get(reverse("portal_ai_request_detail", kwargs={"public_id": row.public_id}))
+        self.assertNotContains(done, 'name="action" value="approve"')
+        self.assertNotContains(done, "The underlying record changed after this request was written")
+        self.assertContains(done, "Reverse enrollment change")
+
+    def test_pending_request_still_shows_decision_buttons(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="Follow up with a family",
+        )
+        self._login(self.admin_user)
+        detail = self.client.get(reverse("portal_ai_request_detail", kwargs={"public_id": row.public_id}))
+        self.assertContains(detail, 'name="action" value="approve"')
+        self.assertContains(detail, 'name="action" value="revise"')
+        self.assertContains(detail, 'name="action" value="reject"')
 
     def test_reversal_skips_later_legitimate_changes(self):
         row, _ = submit_ai_request(
