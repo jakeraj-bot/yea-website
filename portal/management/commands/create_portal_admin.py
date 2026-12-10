@@ -18,6 +18,11 @@ class Command(BaseCommand):
             default="Main location",
             help="Unit name if no unit exists yet (admin accounts require a home unit)",
         )
+        parser.add_argument(
+            "--if-missing",
+            action="store_true",
+            help="Create only when this portal admin does not exist. Never reset an existing password.",
+        )
 
     def handle(self, *args, **options):
         login_name = options["username"].strip()
@@ -51,6 +56,12 @@ class Command(BaseCommand):
             self.stdout.write(f"Created placeholder unit: {unit.name}")
 
         user = User.objects.filter(username__iexact=stored_username).first()
+        if options["if_missing"] and user and PortalStaffAccount.objects.filter(user=user).exists():
+            self.stdout.write(
+                f"Portal admin {display_username(user.username)} already exists; "
+                "leaving password and access unchanged."
+            )
+            return
         created = False
         if not user:
             legacy = User.objects.filter(username__iexact=login_name).first()

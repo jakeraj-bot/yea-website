@@ -9,6 +9,11 @@ class Command(BaseCommand):
         parser.add_argument("--username", required=True, help="Login username")
         parser.add_argument("--password", required=True, help="Login password")
         parser.add_argument("--email", default="", help="Email address")
+        parser.add_argument(
+            "--if-missing",
+            action="store_true",
+            help="Create only when this website admin does not exist. Never reset an existing password.",
+        )
 
     def handle(self, *args, **options):
         username = options["username"].strip()
@@ -19,6 +24,12 @@ class Command(BaseCommand):
             raise CommandError("Password must be at least 8 characters.")
 
         User = get_user_model()
+        existing = User.objects.filter(username=username).first()
+        if options["if_missing"] and existing:
+            self.stdout.write(
+                f"Website admin {username} already exists; leaving password and access unchanged."
+            )
+            return
         user, created = User.objects.get_or_create(
             username=username,
             defaults={"email": email, "is_staff": True, "is_superuser": True},

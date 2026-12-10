@@ -116,10 +116,11 @@ In **yea-website-staging → Environment**, add:
 | Variable | Value |
 |----------|--------|
 | `PORTAL_BOOTSTRAP_ON_DEPLOY` | `True` |
-| `PORTAL_ADMIN_USERNAME` | `yeaadmin` (or your choice) |
-| `PORTAL_ADMIN_PASSWORD` | A secure password (8+ characters) |
+| `PORTAL_ADMIN_USERNAME` | `yeaadmin` (or your choice) — used only to **create** the first admin |
+| `PORTAL_ADMIN_PASSWORD` | First-admin password (8+ characters). Deploys never reset an existing admin password |
 | `PORTAL_ADMIN_NAME` | `YEA Admin` (optional) |
-| `PORTAL_CLEAR_MEMBERS_ON_DEPLOY` | `True` **once** to wipe demo/parent data, then remove or set `False` |
+| `PORTAL_CLEAR_MEMBERS_ON_DEPLOY` | `True` only on staging, and only with the confirmation token below |
+| `PORTAL_CLEAR_MEMBERS_CONFIRM` | Must be `CLEAR-STAGING-MEMBERS`. Production (`yeanj.org`) always refuses a wipe |
 | `WEBSITE_ADMIN_USERNAME` | Optional — Django `/admin/` login for editing site pages |
 | `WEBSITE_ADMIN_PASSWORD` | Password for website admin (8+ characters) |
 

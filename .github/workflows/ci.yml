@@ -62,5 +62,5 @@ jobs:
           python-version: "3.12"
       - name: Install test dependencies
         run: pip install -r requirements.txt
-      - name: Run AI assistant tests on PostgreSQL
-        run: python manage.py test portal.tests.test_ai_assistant --verbosity=2
+      - name: Run AI assistant and deploy-safety tests on PostgreSQL
+        run: python manage.py test portal.tests.test_ai_assistant portal.tests.test_portal_security --verbosity=2

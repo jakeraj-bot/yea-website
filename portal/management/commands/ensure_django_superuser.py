@@ -25,6 +25,16 @@ class Command(BaseCommand):
             help="Optional new password (8+ characters). Leave off to keep the current one.",
         )
         parser.add_argument("--name", default="", help="Optional display first name")
+        parser.add_argument(
+            "--require-portal-admin",
+            action="store_true",
+            help="Refuse to elevate anyone who is not already a portal organization admin.",
+        )
+        parser.add_argument(
+            "--skip-if-missing",
+            action="store_true",
+            help="Warn and exit successfully when the login does not exist (deploy scripts).",
+        )
 
     def handle(self, *args, **options):
         login_name = (options["username"] or "").strip()
@@ -37,14 +47,20 @@ class Command(BaseCommand):
         if not user:
             user = User.objects.filter(username__iexact=login_name).first()
         if not user:
-            raise CommandError(
+            message = (
                 f"No user found for {login_name}. Create one with:\n"
                 f"  python manage.py create_portal_admin --username {login_name} "
                 f"--password 'YourNewPass123!'"
             )
+            if options["skip_if_missing"]:
+                self.stdout.write(self.style.WARNING(message))
+                return
+            raise CommandError(message)
 
         if get_parent_account(user) and not is_portal_admin(user):
             raise CommandError("Refusing to grant Django /admin/ access to a parent-only account.")
+        if options["require_portal_admin"] and not is_portal_admin(user):
+            raise CommandError("Refusing to elevate a login that is not a portal organization admin.")
 
         password = (options["password"] or "").strip()
         if password:
