@@ -24,12 +24,16 @@ class Command(BaseCommand):
             raise CommandError("Password must be at least 8 characters.")
 
         User = get_user_model()
-        existing = User.objects.filter(username=username).first()
+        existing = User.objects.filter(username__iexact=username).first()
         if options["if_missing"] and existing:
             self.stdout.write(
-                f"Website admin {username} already exists; leaving password and access unchanged."
+                f"Website admin {existing.username} already exists; leaving password and access unchanged."
             )
             return
+        if existing and not existing.is_active:
+            raise CommandError(
+                f"Refusing to reactivate disabled website admin {existing.username}."
+            )
         user, created = User.objects.get_or_create(
             username=username,
             defaults={"email": email, "is_staff": True, "is_superuser": True},

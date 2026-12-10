@@ -117,18 +117,17 @@ In **yea-website-staging → Environment**, add:
 |----------|--------|
 | `PORTAL_BOOTSTRAP_ON_DEPLOY` | `True` |
 | `PORTAL_ADMIN_USERNAME` | `yeaadmin` (or your choice) — used only to **create** the first admin |
-| `PORTAL_ADMIN_PASSWORD` | First-admin password (8+ characters). Deploys never reset an existing admin password |
+| `PORTAL_ADMIN_PASSWORD` | First-admin password (8+ characters). Deploys never reset, convert, or reactivate an existing admin |
 | `PORTAL_ADMIN_NAME` | `YEA Admin` (optional) |
-| `PORTAL_CLEAR_MEMBERS_ON_DEPLOY` | `True` only on staging, and only with the confirmation token below |
-| `PORTAL_CLEAR_MEMBERS_CONFIRM` | Must be `CLEAR-STAGING-MEMBERS`. Production (`yeanj.org`) always refuses a wipe |
 | `WEBSITE_ADMIN_USERNAME` | Optional — Django `/admin/` login for editing site pages |
 | `WEBSITE_ADMIN_PASSWORD` | Password for website admin (8+ characters) |
+
+`build.sh` does **not** run `clear_portal_members` or `migrate_portal_usernames`. Member wipes are never part of deploy. Production (`yeanj.org`) refuses `clear_portal_members` even if `STAGING_SITE=True` or `DEBUG=True`. To empty a **non-production** database by hand, run `python manage.py clear_portal_members` from Shell after confirming the host is not yeanj.org.
 
 Click **Save Changes** — Render redeploys. In **Logs**, during the build you should see:
 
 - `Empty portal ready — fee rules, check-in toggles...`
-- `Created portal admin: yeaadmin`
-- `Member data cleared:` (if `PORTAL_CLEAR_MEMBERS_ON_DEPLOY=True`)
+- `Created portal admin: yeaadmin` (first deploy only) or `already exists; leaving password and access unchanged`
 
 **Do not run `seed_portal`** — that loads demo families and staff.
 

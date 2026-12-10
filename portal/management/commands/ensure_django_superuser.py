@@ -1,16 +1,18 @@
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
+from portal.models import PortalStaffAccount
 from portal.parent_auth import get_parent_account
 from portal.staff_auth import is_portal_admin, sync_django_backend_access
-from portal.usernames import display_username, resolve_auth_username
+from portal.usernames import display_username, portal_username, resolve_auth_username
 
 
 class Command(BaseCommand):
     help = (
         "Mark a portal org admin as Django /admin/ staff+superuser. "
         "Looks up yeaadmin even when the stored username is admin:yeaadmin. "
-        "Does not print password hashes. Omit --password to leave the password alone."
+        "Does not print password hashes. Omit --password to leave the password alone. "
+        "Never reactivates a disabled administrator."
     )
 
     def add_arguments(self, parser):
@@ -42,10 +44,7 @@ class Command(BaseCommand):
             raise CommandError("Username is required.")
 
         User = get_user_model()
-        stored = resolve_auth_username("admin", login_name)
-        user = User.objects.filter(username__iexact=stored).first()
-        if not user:
-            user = User.objects.filter(username__iexact=login_name).first()
+        user = self._lookup_user(User, login_name)
         if not user:
             message = (
                 f"No user found for {login_name}. Create one with:\n"
@@ -56,6 +55,18 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(message))
                 return
             raise CommandError(message)
+
+        account = PortalStaffAccount.objects.filter(user=user).first()
+        disabled = (not user.is_active) or (account and not account.is_active)
+        if disabled:
+            message = (
+                f"Administrator {display_username(user.username)} is disabled; "
+                "leaving it inactive."
+            )
+            if options["skip_if_missing"]:
+                self.stdout.write(self.style.WARNING(message))
+                return
+            raise CommandError("Refusing to reactivate a disabled administrator.")
 
         if get_parent_account(user) and not is_portal_admin(user):
             raise CommandError("Refusing to grant Django /admin/ access to a parent-only account.")
@@ -74,8 +85,12 @@ class Command(BaseCommand):
 
         user.is_staff = True
         user.is_superuser = True
-        user.is_active = True
-        user.save()
+        update_fields = ["is_staff", "is_superuser"]
+        if password:
+            update_fields.append("password")
+        if name:
+            update_fields.append("first_name")
+        user.save(update_fields=update_fields)
         sync_django_backend_access(user)
         user.refresh_from_db()
 
@@ -90,3 +105,16 @@ class Command(BaseCommand):
                 f"Sign in at /admin/ — this is not /portal/admin/login/."
             )
         )
+
+    def _lookup_user(self, User, login_name):
+        stored = resolve_auth_username("admin", login_name)
+        user = User.objects.filter(username__iexact=stored).first()
+        if user:
+            return user
+        user = User.objects.filter(username__iexact=login_name).first()
+        if user:
+            return user
+        user = User.objects.filter(username__iexact=portal_username("admin", login_name)).first()
+        if user:
+            return user
+        return User.objects.filter(username__iexact=portal_username("staff", login_name)).first()

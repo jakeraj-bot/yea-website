@@ -10,20 +10,11 @@ if [ "${PORTAL_BOOTSTRAP_ON_DEPLOY}" = "True" ]; then
   python manage.py bootstrap_portal
 fi
 
-# Never wipe production members. Staging also needs an explicit confirmation token.
-if [ "${PORTAL_CLEAR_MEMBERS_ON_DEPLOY}" = "True" ]; then
-  if [ "${STAGING_SITE}" = "True" ] && [ "${PORTAL_CLEAR_MEMBERS_CONFIRM}" = "CLEAR-STAGING-MEMBERS" ]; then
-    python manage.py clear_portal_members --yes
-  else
-    echo "Skipping member wipe: PORTAL_CLEAR_MEMBERS_ON_DEPLOY requires STAGING_SITE=True and PORTAL_CLEAR_MEMBERS_CONFIRM=CLEAR-STAGING-MEMBERS." >&2
-  fi
-fi
+# Member wipes and username migrations are never part of deploy. Run those
+# commands by hand on a non-production database only.
 
-if [ "${PORTAL_MIGRATE_USERNAMES_ON_DEPLOY}" = "True" ]; then
-  python manage.py migrate_portal_usernames --yes
-fi
-
-# Create the first portal admin only. Existing passwords are never reset from env vars.
+# Create the first portal admin only. Existing canonical and legacy admins are
+# never reset, converted, reactivated, or joined from this path.
 if [ -n "${PORTAL_ADMIN_USERNAME}" ] && [ -n "${PORTAL_ADMIN_PASSWORD}" ]; then
   python manage.py create_portal_admin \
     --username "${PORTAL_ADMIN_USERNAME}" \
@@ -40,7 +31,8 @@ if [ -n "${WEBSITE_ADMIN_USERNAME}" ] && [ -n "${WEBSITE_ADMIN_PASSWORD}" ]; the
     --if-missing
 fi
 
-# Restore Django /admin/ flags for the existing portal admin. Password is unchanged.
+# Restore Django /admin/ flags for the existing *active* portal admin only.
+# Password is unchanged. Disabled administrators stay disabled.
 python manage.py ensure_django_superuser \
   --username "${PORTAL_ADMIN_USERNAME:-yeaadmin}" \
   --require-portal-admin \

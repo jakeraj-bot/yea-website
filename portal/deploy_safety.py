@@ -10,10 +10,14 @@ def live_production_site():
 
 
 def member_wipe_allowed():
-    """True only for explicit staging or a local debug machine. Never yeanj.org."""
+    """True only for explicit non-production staging or a local debug machine.
+
+    Production detection always wins. STAGING_SITE=True or DEBUG=True cannot
+    authorize deleting members when SITE_URL or ALLOWED_HOSTS includes yeanj.org.
+    """
     from django.conf import settings
 
-    if live_production_site() and not getattr(settings, "STAGING_SITE", False):
+    if live_production_site():
         return False
     if getattr(settings, "STAGING_SITE", False):
         return True

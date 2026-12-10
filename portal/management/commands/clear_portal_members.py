@@ -44,8 +44,9 @@ class Command(BaseCommand):
 
         if not member_wipe_allowed():
             raise CommandError(
-                "Refusing to delete member records on the live site. "
-                "This command is allowed only on STAGING_SITE=True or a local DEBUG machine."
+                "Refusing to delete member records. Production (yeanj.org) is never wiped, "
+                "even if STAGING_SITE or DEBUG is set. This command is allowed only on a "
+                "non-production STAGING_SITE=True host or a local DEBUG machine."
             )
         if not options["yes"]:
             self.stdout.write(
