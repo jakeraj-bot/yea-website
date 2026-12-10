@@ -614,6 +614,75 @@ class AIAssistantTests(TestCase):
         self.family.refresh_from_db()
         self.assertEqual(row.status, PortalAIRequest.STATUS_FAILED)
         self.assertEqual(self.family.status, original)
+        detail = self.client.get(reverse("portal_ai_request_detail", kwargs={"public_id": row.public_id}))
+        self.assertContains(detail, "cannot be approved again")
+        self.assertNotContains(detail, 'name="action" value="approve"')
+        self.assertNotContains(detail, 'name="action" value="revise"')
+        self.assertNotContains(detail, 'name="action" value="reject"')
+        retry = self.client.post(
+            reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
+            {"action": "approve"},
+        )
+        self.assertEqual(retry.status_code, 302)
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_FAILED)
+        self.family.refresh_from_db()
+        self.assertEqual(self.family.status, original)
+
+    def test_browser_form_submits_supported_enrollment_fields(self):
+        self._login(self.ai_user)
+        form = self.client.get(reverse("portal_ai_request_create"))
+        self.assertEqual(form.status_code, 200)
+        for field in ("primary_contact", "family_status", "program_label", "grade"):
+            self.assertContains(form, f'name="{field}"')
+        response = self.client.post(
+            reverse("portal_ai_request_create"),
+            {
+                "category": PortalAIRequest.CATEGORY_ENROLLMENT,
+                "proposed_action": "Update family contact from the form",
+                "object_type": "family",
+                "object_id": str(self.family.pk),
+                "object_label": self.family.name,
+                "reason": "Parent asked for the listed contact name.",
+                "impact_note": "No fee change.",
+                "primary_contact": "Parent Two",
+                "family_status": "Active",
+                "program_label": "After-School",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        row = PortalAIRequest.objects.get(category=PortalAIRequest.CATEGORY_ENROLLMENT)
+        self.assertEqual(row.proposed_payload.get("primary_contact"), "Parent Two")
+        self.assertEqual(row.proposed_payload.get("status"), "Active")
+        self.assertEqual(row.proposed_payload.get("program_label"), "After-School")
+
+    def test_review_errors_do_not_show_raw_exception_text(self):
+        row, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_ENROLLMENT,
+            proposed_action="Update contact",
+            object_type="family",
+            object_id=str(self.family.pk),
+            proposed_payload={"primary_contact": "Parent Two"},
+        )
+        self._login(self.admin_user)
+        with patch(
+            "portal.ai_assistant.execute_ai_request",
+            side_effect=RuntimeError("smtp password hunter2 for parent@example.com"),
+        ):
+            response = self.client.post(
+                reverse("portal_ai_request_review", kwargs={"public_id": row.public_id}),
+                {"action": "approve"},
+                follow=True,
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "hunter2")
+        self.assertNotContains(response, "parent@example.com")
+        self.assertNotContains(response, "smtp password")
+        row.refresh_from_db()
+        self.assertEqual(row.status, PortalAIRequest.STATUS_FAILED)
+        self.assertNotIn("hunter2", row.execution_error)
+        self.assertNotIn("parent@example.com", row.execution_error)
 
     def test_reason_redacts_structured_secrets(self):
         self.assertEqual(redact_text("password: hunter2"), "[redacted]")

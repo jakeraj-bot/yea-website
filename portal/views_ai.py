@@ -18,6 +18,7 @@ from .ai_assistant import (
     is_ai_assistant_user,
     log_ai_event,
     record_is_stale,
+    redact_error_text,
     reverse_ai_request,
     submit_ai_request,
 )
@@ -96,7 +97,7 @@ def ai_request_create(request):
                 idempotency_key=request.POST.get("idempotency_key", "").strip(),
             )
         except ValueError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, redact_error_text(str(exc)))
             return render(request, "portal/admin/ai_request_form.html", _ai_context(request, "Propose an action"))
         log_ai_event(
             request,
@@ -152,13 +153,16 @@ def ai_request_review(request, public_id):
     except PermissionError:
         return redirect("portal_ai_request_detail", public_id=public_id)
     except StaleRequestError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, redact_error_text(str(exc)))
         return redirect("portal_ai_request_detail", public_id=public_id)
     except ValueError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, redact_error_text(str(exc)))
         return redirect("portal_ai_request_detail", public_id=public_id)
-    except Exception as exc:
-        messages.error(request, f"Approved {public_id}, but it did not run: {exc}")
+    except Exception:
+        messages.error(
+            request,
+            "That request could not be completed. No additional error detail is shown here.",
+        )
         return redirect("portal_ai_request_detail", public_id=public_id)
     messages.success(request, message)
     return redirect("portal_ai_request_detail", public_id=public_id)
@@ -210,7 +214,7 @@ def ai_request_reverse(request, public_id):
             locked.reviewed_at = timezone.now()
             locked.save(update_fields=["status", "reversed_at", "reviewed_by", "reviewed_at"])
     except ValueError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, redact_error_text(str(exc)))
         return redirect("portal_ai_request_detail", public_id=public_id)
     log_ai_event(request, event_type="request_reversed", details=str(result), ai_request=locked)
     messages.success(request, f"Reversed {locked.public_id}. {result}")

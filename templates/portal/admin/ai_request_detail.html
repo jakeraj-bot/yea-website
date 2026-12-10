@@ -28,6 +28,9 @@
         <dt>Executed</dt><dd>{{ ai_request.executed_at|default:"—" }}</dd>
         <dt>Fields changed</dt><dd>{{ ai_request.applied_fields|default:"—" }}</dd>
         <dt>Execution error</dt><dd>{{ ai_request.execution_error|default:"—" }}</dd>
+        {% if ai_request.status == 'failed' %}
+        <dt>Next step</dt><dd>This request failed and cannot be approved again from here. Submit a new request if the change is still needed.</dd>
+        {% endif %}
       </dl>
     </section>
 

@@ -209,12 +209,12 @@ def can_view_ai_audit(user):
 
 
 def ai_request_is_open_for_decision(row):
-    """Approve / reject / revise are only valid on these statuses."""
-    return getattr(row, "status", "") in {
-        PortalAIRequest.STATUS_PENDING,
-        PortalAIRequest.STATUS_APPROVED,
-        PortalAIRequest.STATUS_FAILED,
-    }
+    """Approve / reject / revise are only valid while the request is still pending.
+
+    Failed requests have no safe retry from this form: a new request must be submitted.
+    In-flight approved rows are not shown as approvable because the server only claims pending.
+    """
+    return getattr(row, "status", "") == PortalAIRequest.STATUS_PENDING
 
 
 def ai_request_can_be_cancelled(row):
@@ -671,11 +671,7 @@ def decide_ai_request(*, user, public_id, action, note="", request=None):
         )
         if not row:
             raise ValueError("Request was not found.")
-        open_statuses = {
-            PortalAIRequest.STATUS_PENDING,
-            PortalAIRequest.STATUS_APPROVED,
-            PortalAIRequest.STATUS_FAILED,
-        }
+        open_statuses = {PortalAIRequest.STATUS_PENDING}
         if action == "reject":
             updated = PortalAIRequest.objects.filter(pk=row.pk, status__in=open_statuses).update(
                 status=PortalAIRequest.STATUS_REJECTED,
@@ -788,7 +784,7 @@ def decide_ai_request(*, user, public_id, action, note="", request=None):
     if stale_error:
         raise stale_error
     if fail_error:
-        raise fail_error
+        raise ValueError("Approved, but it did not run. Open the request to see the recorded error.")
     raise ValueError("This request is not waiting for a decision.")
 
 
