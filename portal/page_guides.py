@@ -1151,7 +1151,7 @@ GUIDES = {
             },
             {
                 "title": "Automatic posting after deploy",
-                "body": "The timer stays off until PORTAL_BILLING_SCHEDULER=1. Run a dry-run preview, review overdue plans, then post due charges yourself before turning unattended posting on.",
+                "body": "The timer stays off until PORTAL_BILLING_SCHEDULER=1. Run a read-only dry-run preview (it does not write charges, locks, or billing-run records), review overdue plans, then post due charges yourself before turning unattended posting on.",
             },
         ],
     },

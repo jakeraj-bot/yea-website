@@ -667,7 +667,7 @@ def admin_post_due_plan_charges(request):
     from django.urls import reverse
 
     from .ai_assistant import request_is_ai_account
-    from .billing_scheduler import execute_scheduled_billing
+    from .billing_scheduler import describe_billing_run, execute_scheduled_billing
 
     redirect_url = reverse("portal_admin_page", kwargs={"page": "member-billing"})
     if request_is_ai_account(request):
@@ -675,17 +675,13 @@ def admin_post_due_plan_charges(request):
     if not _admin_needs_live(request):
         return redirect(redirect_url)
     run = execute_scheduled_billing(trigger="admin")
-    if run is None or run.status == "skipped_lock":
-        messages.warning(request, "Another billing run is already in progress. Try again in a few minutes.")
-    elif run.error_count:
-        messages.error(
-            request,
-            f"Posted {run.posted_count} charge(s); {run.error_count} plan(s) need review. See billing run history.",
-        )
-    elif run.posted_count:
-        messages.success(request, f"Posted {run.posted_count} scheduled plan charge(s).")
-    else:
-        messages.info(request, "No scheduled plan charges were due.")
+    kind, text = describe_billing_run(run)
+    {
+        "error": messages.error,
+        "warning": messages.warning,
+        "success": messages.success,
+        "info": messages.info,
+    }.get(kind, messages.info)(request, text)
     return redirect(redirect_url)
 
 

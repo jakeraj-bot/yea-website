@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.utils import OperationalError
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -711,10 +711,12 @@ class AIAssistantTests(TestCase):
 
 
 def _close_thread_connections():
-    from django.db import connections
+    from django.db import connection as db_connection
 
-    connection.close()
-    connections.close_all()
+    from portal.tests.thread_db import close_thread_db
+
+    db_connection.close()
+    close_thread_db()
 
 
 @override_settings(PORTAL_PREVIEW_MODE=False)
@@ -754,8 +756,11 @@ class AIAssistantConcurrencyTests(TransactionTestCase):
         )
 
     def _run_threads(self, worker, count=2):
-        with ThreadPoolExecutor(max_workers=count) as pool:
-            return list(pool.map(lambda _: worker(), range(count)))
+        try:
+            with ThreadPoolExecutor(max_workers=count) as pool:
+                return list(pool.map(lambda _: worker(), range(count)))
+        finally:
+            _close_thread_connections()
 
     def test_simultaneous_approval_executes_enrollment_once(self):
         row, _ = submit_ai_request(
@@ -855,12 +860,15 @@ class AIAssistantConcurrencyTests(TransactionTestCase):
             finally:
                 _close_thread_connections()
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            change_future = pool.submit(changer)
-            self.assertTrue(first_holds_lock.wait(2))
-            approve_future = pool.submit(approve)
-            change_future.result(timeout=5)
-            approved = approve_future.result(timeout=5)
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                change_future = pool.submit(changer)
+                self.assertTrue(first_holds_lock.wait(2))
+                approve_future = pool.submit(approve)
+                change_future.result(timeout=5)
+                approved = approve_future.result(timeout=5)
+        finally:
+            _close_thread_connections()
 
         row.refresh_from_db()
         self.family.refresh_from_db()

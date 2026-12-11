@@ -1,34 +1,69 @@
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
-from portal.billing_scheduler import execute_scheduled_billing
+from portal.billing_scheduler import (
+    describe_billing_run,
+    execute_scheduled_billing,
+    preview_scheduled_billing,
+)
 
 
 class Command(BaseCommand):
     help = (
         "Post child billing-plan charges that are due today and advance the next date. "
-        "Use --dry-run first after deploy. The in-process scheduler stays off until "
-        "PORTAL_BILLING_SCHEDULER=1. Page loads never post charges."
+        "Use --dry-run first after deploy. --dry-run is read-only: it does not write "
+        "ledger rows, plans, billing-run records, or scheduler locks. "
+        "The in-process scheduler stays off until PORTAL_BILLING_SCHEDULER=1. "
+        "Page loads never post charges."
     )
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--dry-run",
             action="store_true",
-            help="Preview primary and extra plans without posting ledger entries.",
+            help=(
+                "Read-only preview of primary and extra plans. Does not post, lock, "
+                "or record a billing run. Results may change before execution."
+            ),
         )
 
     def handle(self, *args, **options):
-        run = execute_scheduled_billing(dry_run=bool(options.get("dry_run")), trigger="command")
-        if run is None or run.status == "skipped_lock":
+        if options.get("dry_run"):
+            preview = preview_scheduled_billing(trigger="command")
+            self._write_items(preview.items, preview=True)
+            kind, text = describe_billing_run(preview)
+            self.stdout.write(text)
             self.stdout.write(
-                self.style.WARNING(
-                    (run.error_text if run else "") or "Another billing run is in progress."
-                )
+                f"Preview {preview.status}: would post {preview.posted_count}, "
+                f"skipped {preview.skipped_count}, zero-copay {preview.zero_copay_count}, "
+                f"review {preview.review_count}, errors {preview.error_count}."
             )
             return
-        items = run.summary or []
+
+        run = execute_scheduled_billing(trigger="command")
+        kind, text = describe_billing_run(run)
+        if kind == "error" or (run is not None and run.status in {"failed", "skipped_lock"}):
+            if run is not None:
+                self._write_items(run.summary or [], preview=False)
+            raise CommandError(text)
+        if run is None:
+            raise CommandError(text)
+        self._write_items(run.summary or [], preview=False)
+        style = {
+            "warning": self.style.WARNING,
+            "success": self.style.SUCCESS,
+            "info": lambda line: line,
+            "error": self.style.ERROR,
+        }.get(kind, lambda line: line)
+        self.stdout.write(style(text))
+        self.stdout.write(
+            f"Run {run.status}: posted {run.posted_count}, skipped {run.skipped_count}, "
+            f"errors {run.error_count}."
+        )
+
+    def _write_items(self, items, preview=False):
         if not items:
-            self.stdout.write("No scheduled plan charges were due.")
+            if preview:
+                self.stdout.write("No scheduled plan charges would be due.")
             return
         for item in items:
             line = (
@@ -48,10 +83,7 @@ class Command(BaseCommand):
                 line += f" — {item['reason']}"
             if item.get("status") == "error":
                 self.stdout.write(self.style.ERROR(line))
-            elif item.get("status") == "skipped":
+            elif item.get("status") in {"skipped", "review"}:
                 self.stdout.write(self.style.WARNING(line))
             else:
-                self.stdout.write(self.style.SUCCESS(line) if not run.dry_run else line)
-        self.stdout.write(
-            f"Run {run.status}: posted {run.posted_count}, skipped {run.skipped_count}, errors {run.error_count}."
-        )
+                self.stdout.write(line if preview else self.style.SUCCESS(line))

@@ -26,7 +26,6 @@ import time
 import uuid
 from datetime import timedelta
 
-from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
@@ -41,6 +40,23 @@ _thread = None
 _thread_lock = threading.Lock()
 
 
+WEB_PROCESS_NAMES = ("gunicorn", "uwsgi", "daphne", "hypercorn", "granian")
+_SENSITIVE_ERROR_MARKERS = (
+    "password",
+    "secret",
+    "token",
+    "postgres://",
+    "postgresql://",
+    "mysql://",
+    "sqlite://",
+    "api_key",
+    "apikey",
+    "sk_live",
+    "sk_test",
+    "authorization",
+)
+
+
 def scheduler_enabled():
     raw = os.environ.get("PORTAL_BILLING_SCHEDULER", "").strip().lower()
     if raw in {"0", "false", "no", "off"}:
@@ -50,36 +66,48 @@ def scheduler_enabled():
     return False
 
 
+def _argv0_name():
+    return os.path.basename(sys.argv[0] or "").lower()
+
+
+def _is_web_serving_process():
+    """Allow only gunicorn/uwsgi-style servers and the runserver reloader child."""
+    if os.environ.get("RUN_MAIN") == "true":
+        return True
+    name = _argv0_name()
+    if any(name == proc or name.startswith(f"{proc}.") for proc in WEB_PROCESS_NAMES):
+        return True
+    args_l = [part.lower() for part in sys.argv]
+    if "-m" in args_l:
+        idx = args_l.index("-m")
+        if idx + 1 < len(args_l) and args_l[idx + 1].split(".")[0] in WEB_PROCESS_NAMES:
+            return True
+    return False
+
+
 def _management_command_running():
-    args = sys.argv[1:4]
-    blocked = {
-        "test",
-        "migrate",
-        "makemigrations",
-        "collectstatic",
-        "shell",
-        "createsuperuser",
-        "check",
-        "compilemessages",
-    }
-    return any(arg in blocked for arg in args)
+    """True for manage.py / django-admin, including commands not on a denylist."""
+    if os.environ.get("RUN_MAIN") == "true":
+        return False
+    name = _argv0_name()
+    if name in {"manage.py", "django-admin", "django-admin.py", "django"}:
+        return True
+    if any(part.lower().endswith("manage.py") for part in sys.argv[:2]):
+        return True
+    return False
 
 
 def should_start_in_process():
+    """Start unattended billing only in an intended web worker, and only when enabled."""
     if "test" in sys.argv or os.environ.get("DJANGO_TEST") == "1":
         return False
     if not scheduler_enabled():
         return False
+    if "--dry-run" in sys.argv:
+        return False
     if _management_command_running():
         return False
-    if os.environ.get("RUN_MAIN") == "true":
-        return True
-    joined = " ".join(sys.argv).lower()
-    if "gunicorn" in joined or "gunicorn" in sys.modules:
-        return True
-    if os.environ.get("RUN_MAIN") is None and not getattr(settings, "DEBUG", True):
-        return True
-    return False
+    return _is_web_serving_process()
 
 
 def scheduler_interval_seconds():
@@ -111,6 +139,11 @@ def _release_advisory_lock():
             cursor.execute("SELECT pg_advisory_unlock(%s)", [ADVISORY_LOCK_KEY])
     except Exception:
         logger.exception("Could not release billing advisory lock")
+        try:
+            # Drop the session so a reused pooled connection cannot keep the lock.
+            connection.close()
+        except Exception:
+            logger.exception("Could not close the billing connection after an unlock failure")
 
 
 def acquire_billing_run_lock(token, ttl_seconds=LOCK_TTL_SECONDS):
@@ -167,9 +200,113 @@ def release_billing_run_lock(token):
     _release_advisory_lock()
 
 
+class BillingPreview:
+    """In-memory read-only preview. Never persisted as a PortalBillingRun."""
+
+    is_preview = True
+    dry_run = True
+
+    def __init__(self, items, trigger="command"):
+        self.trigger = trigger
+        self.summary = list(items or [])
+        self.items = self.summary
+        self.posted_count = _status_count(self.summary, "would_post")
+        self.skipped_count = _status_count(self.summary, "skipped")
+        self.error_count = _status_count(self.summary, "error")
+        self.review_count = _status_count(self.summary, "review")
+        self.zero_copay_count = _status_count(self.summary, "zero_copay")
+        self.status = "preview_failed" if self.error_count else "preview"
+        self.error_text = ""
+        if self.error_count:
+            self.error_text = "Preview listed plans that need review before posting."
+        self.finished_at = None
+        self.lock_token = ""
+
+
+def _status_count(items, status):
+    return sum(1 for item in (items or []) if item.get("status") == status)
+
+
+def _review_count_for_run(run):
+    return _status_count(getattr(run, "summary", None) or [], "review")
+
+
+def public_billing_failure_text(exc=None, text=""):
+    """Operator-facing failure copy. Secrets and connection strings stay in logs."""
+    raw = str(exc or text or "").strip()
+    lowered = raw.lower()
+    if exc is not None or any(marker in lowered for marker in _SENSITIVE_ERROR_MARKERS):
+        name = type(exc).__name__ if exc is not None else "Error"
+        return f"Billing run failed ({name}). Check server logs for details."
+    if len(raw) > 240:
+        raw = raw[:240] + "…"
+    return raw or "Billing run failed. Check server logs for details."
+
+
+def describe_billing_run(run):
+    """(messages-level, text) for admin/command output. Failed runs are never 'no due charges'."""
+    if run is None:
+        return "error", "Billing could not start. Another run may be in progress."
+    if getattr(run, "is_preview", False):
+        return (
+            "info",
+            "PREVIEW ONLY — no charges, plans, locks, or billing-run records were written. "
+            "Results may change before execution.",
+        )
+    from .models import PortalBillingRun
+
+    if run.status == PortalBillingRun.STATUS_SKIPPED_LOCK:
+        return "warning", "Another billing run is already in progress. Try again in a few minutes."
+    reviews = _review_count_for_run(run)
+    zeros = _status_count(run.summary or [], "zero_copay")
+    failed = run.status == PortalBillingRun.STATUS_FAILED or bool(run.error_text) or run.error_count
+    if failed:
+        return (
+            "error",
+            (
+                f"Billing run failed. Posted {run.posted_count} charge(s); "
+                f"{run.error_count} error(s); {reviews} plan(s) need review. "
+                "See billing run history and server logs."
+            ),
+        )
+    extras = []
+    if reviews:
+        extras.append(f"{reviews} plan(s) need review")
+    if zeros:
+        extras.append(f"{zeros} zero-copay period(s)")
+    if run.skipped_count:
+        extras.append(f"{run.skipped_count} skipped")
+    extra = f" {'; '.join(extras)}." if extras else ""
+    if run.posted_count:
+        return "success", f"Posted {run.posted_count} scheduled plan charge(s).{extra}"
+    if extras:
+        return "warning", f"No charges were posted.{extra}"
+    return "info", "No scheduled plan charges were due."
+
+
+def preview_scheduled_billing(today=None, trigger="command"):
+    """Read-only preview using the same eligibility rules as execution.
+
+    Does not create ledger entries, update plans, write PortalBillingRun rows,
+    take the scheduler lock, or change 4Cs posting flags.
+    """
+    from .billing_services import preview_due_plan_charges
+
+    items = preview_due_plan_charges(today=today, source=trigger)
+    return BillingPreview(items=items, trigger=trigger)
+
+
 def execute_scheduled_billing(today=None, dry_run=False, trigger="scheduler"):
-    """Run due charges (or a dry-run) under the scheduler lock and record the run."""
-    from .billing_services import preview_due_plan_charges, run_due_plan_charges_detailed
+    """Post due charges under the scheduler lock and record the run.
+
+    dry_run=True is an alias for preview_scheduled_billing() and does not lock
+    or persist a billing-run row. Use the management command --dry-run for the
+    read-only preview; this function's default path is the audited execution.
+    """
+    if dry_run:
+        return preview_scheduled_billing(today=today, trigger=trigger)
+
+    from .billing_services import run_due_plan_charges_detailed
     from .models import PortalBillingRun
 
     token = uuid.uuid4().hex
@@ -178,7 +315,7 @@ def execute_scheduled_billing(today=None, dry_run=False, trigger="scheduler"):
             skipped = PortalBillingRun.objects.create(
                 trigger=trigger,
                 status=PortalBillingRun.STATUS_SKIPPED_LOCK,
-                dry_run=dry_run,
+                dry_run=False,
                 lock_token=token,
                 summary=[],
                 error_text="Another billing run is already in progress.",
@@ -194,20 +331,14 @@ def execute_scheduled_billing(today=None, dry_run=False, trigger="scheduler"):
         run = PortalBillingRun.objects.create(
             trigger=trigger,
             status=PortalBillingRun.STATUS_STARTED,
-            dry_run=dry_run,
+            dry_run=False,
             lock_token=token,
         )
-        if dry_run:
-            items = preview_due_plan_charges(today=today, source=trigger)
-            posted = [item for item in items if item.get("status") == "would_post"]
-            skipped_items = [item for item in items if item.get("status") == "skipped"]
-            errors = [item for item in items if item.get("status") == "error"]
-        else:
-            result = run_due_plan_charges_detailed(today=today, source=trigger)
-            items = result["items"]
-            posted = [item for item in items if item.get("status") == "posted"]
-            skipped_items = [item for item in items if item.get("status") == "skipped"]
-            errors = [item for item in items if item.get("status") == "error"]
+        result = run_due_plan_charges_detailed(today=today, source=trigger)
+        items = result["items"]
+        posted = [item for item in items if item.get("status") == "posted"]
+        skipped_items = [item for item in items if item.get("status") == "skipped"]
+        errors = [item for item in items if item.get("status") == "error"]
         run.summary = items
         run.posted_count = len(posted)
         run.skipped_count = len(skipped_items)
@@ -221,12 +352,17 @@ def execute_scheduled_billing(today=None, dry_run=False, trigger="scheduler"):
         logger.exception("Scheduled billing run failed")
         if run is not None:
             run.status = PortalBillingRun.STATUS_FAILED
-            run.error_text = str(exc)
+            run.error_text = public_billing_failure_text(exc)
+            run.error_count = max(int(run.error_count or 0), 1)
     finally:
-        if run is not None:
-            run.finished_at = timezone.now()
-            run.save()
-        release_billing_run_lock(token)
+        try:
+            if run is not None:
+                run.finished_at = timezone.now()
+                run.save()
+        except Exception:
+            logger.exception("Could not save billing run summary")
+        finally:
+            release_billing_run_lock(token)
     return run
 
 

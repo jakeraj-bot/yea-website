@@ -6,6 +6,8 @@ from unittest.mock import MagicMock, patch
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import close_old_connections
+
+from portal.tests.thread_db import close_thread_db
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -472,10 +474,29 @@ class DryRunAndSchedulerTests(TestCase):
             self.assertTrue(item.get("amount"))
             self.assertIn("duplicate", item)
         self.assertFalse(PortalLedgerEntry.objects.filter(family=self.family).exists())
+        lock_before = list(PortalBillingSchedulerLock.objects.values_list("pk", "holder", "expires_at"))
+        runs_before = PortalBillingRun.objects.count()
+        plans_before = list(
+            PortalChildBillingPlan.objects.filter(child=self.child)
+            .order_by("pk")
+            .values_list("pk", "next_charge_date", "last_auto_charge_date", "billing_amount")
+        )
         call_command("run_scheduled_plan_charges", "--dry-run")
         self.assertFalse(PortalLedgerEntry.objects.filter(family=self.family).exists())
-        run = PortalBillingRun.objects.filter(dry_run=True).first()
-        self.assertIsNotNone(run)
+        self.assertEqual(PortalBillingRun.objects.count(), runs_before)
+        self.assertFalse(PortalBillingRun.objects.filter(dry_run=True).exists())
+        self.assertEqual(
+            list(PortalBillingSchedulerLock.objects.values_list("pk", "holder", "expires_at")),
+            lock_before,
+        )
+        self.assertEqual(
+            list(
+                PortalChildBillingPlan.objects.filter(child=self.child)
+                .order_by("pk")
+                .values_list("pk", "next_charge_date", "last_auto_charge_date", "billing_amount")
+            ),
+            plans_before,
+        )
         self.assertIn("CC WK", " ".join(item.get("description") or "" for item in items))
 
     def test_lock_prevents_overlapping_claims(self):
@@ -535,10 +556,7 @@ class DryRunAndSchedulerTests(TestCase):
 
 class ConcurrentSchedulerTests(TransactionTestCase):
     def tearDown(self):
-        close_old_connections()
-        from django.db import connections
-
-        connections.close_all()
+        close_thread_db()
         super().tearDown()
 
     def test_second_run_does_not_repost_same_week(self):
@@ -587,13 +605,17 @@ class ConcurrentSchedulerTests(TransactionTestCase):
             try:
                 execute_scheduled_billing(today=date(2026, 12, 10), trigger="command")
             finally:
-                close_old_connections()
+                close_thread_db()
 
-        threads = [Thread(target=_run) for _ in range(2)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
+        threads = [Thread(target=_run, name="billing-worker") for _ in range(2)]
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=20)
+                self.assertFalse(thread.is_alive(), "billing worker did not finish")
+        finally:
+            close_thread_db()
         self.assertEqual(
             PortalLedgerEntry.objects.filter(family=family, entry_type="charge").count(),
             1,
