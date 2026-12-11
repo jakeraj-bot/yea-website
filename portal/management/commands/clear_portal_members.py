@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from portal.models import (
@@ -40,6 +40,14 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        from portal.deploy_safety import member_wipe_allowed
+
+        if not member_wipe_allowed():
+            raise CommandError(
+                "Refusing to delete member records. Production (yeanj.org) is never wiped, "
+                "even if STAGING_SITE or DEBUG is set. This command is allowed only on a "
+                "non-production STAGING_SITE=True host or a local DEBUG machine."
+            )
         if not options["yes"]:
             self.stdout.write(
                 "This deletes all families, parent accounts, children, enrollment links, "

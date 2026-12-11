@@ -198,9 +198,11 @@
       {% endif %}
       {% endif %}
 
+      {% if not hide_medical_for_ai %}
       {% for child in profile.children %}
       {% child_medical_card child.name child=child %}
       {% endfor %}
+      {% endif %}
 
       <section class="card portal-profile-full">
         <h2>Emergency contacts</h2>

@@ -1,10 +1,13 @@
 from io import StringIO
+from pathlib import Path
 
 from django.contrib.auth import authenticate, get_user_model
 from django.core.cache import cache
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
+
+from portal.deploy_safety import member_wipe_allowed
 
 from enrollment.models import EnrollmentApplication
 from portal.member_admin import resolve_family
@@ -144,6 +147,7 @@ class LoginLockoutTests(TestCase):
 
 
 class DemoSeedGuardTests(TestCase):
+    @override_settings(ALLOW_PORTAL_DEMO_SEED=False)
     def test_seed_portal_refuses_without_flag(self):
         with self.assertRaises(CommandError):
             call_command("seed_portal")
@@ -547,3 +551,289 @@ class CreatePortalAdminUsernameTests(TestCase):
         matched = authenticate(username="yeaadmin", password="WebsitePass123")
         self.assertIsNotNone(matched)
         self.assertEqual(matched.pk, website.pk)
+
+    def test_create_portal_admin_if_missing_does_not_reset_password(self):
+        User = get_user_model()
+        unit = PortalUnit.objects.create(slug="school-26", name="School 26", is_active=True)
+        admin = User.objects.create_user(username="admin:keepadmin", password="KeepPass123456")
+        PortalStaffAccount.objects.create(
+            user=admin,
+            unit=unit,
+            display_name="Keep Admin",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=True,
+        )
+        old_hash = admin.password
+        call_command(
+            "create_portal_admin",
+            "--username",
+            "keepadmin",
+            "--password",
+            "NewPassShouldNotApply9",
+            "--if-missing",
+        )
+        admin.refresh_from_db()
+        self.assertEqual(admin.password, old_hash)
+        self.assertIsNotNone(authenticate(username="keepadmin", password="KeepPass123456"))
+        self.assertIsNone(authenticate(username="keepadmin", password="NewPassShouldNotApply9"))
+
+    def test_create_portal_admin_if_missing_protects_legacy_username(self):
+        User = get_user_model()
+        unit = PortalUnit.objects.create(slug="school-26", name="School 26", is_active=True)
+        admin = User.objects.create_user(username="yeaadmin", password="KeepPass123456")
+        PortalStaffAccount.objects.create(
+            user=admin,
+            unit=unit,
+            display_name="Legacy Admin",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=True,
+        )
+        old_hash = admin.password
+        call_command(
+            "create_portal_admin",
+            "--username",
+            "yeaadmin",
+            "--password",
+            "NewPassShouldNotApply9",
+            "--if-missing",
+        )
+        admin.refresh_from_db()
+        self.assertEqual(admin.username, "yeaadmin")
+        self.assertEqual(admin.password, old_hash)
+        self.assertFalse(User.objects.filter(username="admin:yeaadmin").exists())
+
+    def test_create_portal_admin_if_missing_does_not_convert_user_without_staff(self):
+        User = get_user_model()
+        user = User.objects.create_user(username="admin:keepadmin", password="KeepPass123456")
+        old_hash = user.password
+        with self.assertRaises(CommandError) as raised:
+            call_command(
+                "create_portal_admin",
+                "--username",
+                "keepadmin",
+                "--password",
+                "NewPassShouldNotApply9",
+                "--if-missing",
+            )
+        self.assertIn("already exists", str(raised.exception))
+        user.refresh_from_db()
+        self.assertEqual(user.password, old_hash)
+        self.assertFalse(PortalStaffAccount.objects.filter(user=user).exists())
+
+    def test_create_portal_admin_if_missing_does_not_reactivate_disabled_admin(self):
+        User = get_user_model()
+        unit = PortalUnit.objects.create(slug="school-26", name="School 26", is_active=True)
+        admin = User.objects.create_user(
+            username="admin:keepadmin",
+            password="KeepPass123456",
+            is_active=False,
+        )
+        account = PortalStaffAccount.objects.create(
+            user=admin,
+            unit=unit,
+            display_name="Keep Admin",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=False,
+        )
+        call_command(
+            "create_portal_admin",
+            "--username",
+            "keepadmin",
+            "--password",
+            "NewPassShouldNotApply9",
+            "--if-missing",
+        )
+        admin.refresh_from_db()
+        account.refresh_from_db()
+        self.assertFalse(admin.is_active)
+        self.assertFalse(account.is_active)
+        self.assertIsNone(authenticate(username="keepadmin", password="NewPassShouldNotApply9"))
+
+    def test_create_portal_admin_if_missing_refuses_parent_username_conflict(self):
+        User = get_user_model()
+        unit = PortalUnit.objects.create(slug="school-26", name="School 26", is_active=True)
+        family = PortalFamily.objects.create(unit=unit, slug="rivera", name="Rivera")
+        parent = User.objects.create_user(username="keepadmin", password="ParentPass123456")
+        PortalParentAccount.objects.create(user=parent, family=family)
+        with self.assertRaises(CommandError) as raised:
+            call_command(
+                "create_portal_admin",
+                "--username",
+                "keepadmin",
+                "--password",
+                "AdminPass123456",
+                "--if-missing",
+            )
+        self.assertIn("parent", str(raised.exception).lower())
+        parent.refresh_from_db()
+        self.assertEqual(parent.username, "keepadmin")
+        self.assertFalse(User.objects.filter(username="admin:keepadmin").exists())
+
+    def test_create_portal_admin_if_missing_does_not_create_second_admin(self):
+        User = get_user_model()
+        unit = PortalUnit.objects.create(slug="school-26", name="School 26", is_active=True)
+        admin = User.objects.create_user(username="admin:yeaadmin", password="KeepPass123456")
+        PortalStaffAccount.objects.create(
+            user=admin,
+            unit=unit,
+            display_name="YEA Admin",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=True,
+        )
+        call_command(
+            "create_portal_admin",
+            "--username",
+            "otheradmin",
+            "--password",
+            "OtherPass123456",
+            "--if-missing",
+        )
+        self.assertFalse(User.objects.filter(username="admin:otheradmin").exists())
+
+    def test_create_website_admin_if_missing_does_not_reset_password(self):
+        User = get_user_model()
+        user = User.objects.create_user(
+            username="siteadmin",
+            password="SitePass123456",
+            is_staff=True,
+            is_superuser=True,
+        )
+        old_hash = user.password
+        call_command(
+            "create_website_admin",
+            "--username",
+            "siteadmin",
+            "--password",
+            "OtherPass123456",
+            "--if-missing",
+        )
+        user.refresh_from_db()
+        self.assertEqual(user.password, old_hash)
+
+
+class DeploySafetyTests(TestCase):
+    def test_clear_portal_members_refuses_production(self):
+        unit = PortalUnit.objects.create(slug="school-18", name="School 18", is_active=True)
+        family = PortalFamily.objects.create(unit=unit, slug="keep-me", name="Keep Me")
+        with override_settings(
+            DEBUG=False,
+            STAGING_SITE=False,
+            SITE_URL="https://yeanj.org",
+            ALLOWED_HOSTS=["yeanj.org", "www.yeanj.org"],
+        ):
+            with self.assertRaises(CommandError) as raised:
+                call_command("clear_portal_members", "--yes")
+        self.assertIn("never wiped", str(raised.exception))
+        self.assertTrue(PortalFamily.objects.filter(pk=family.pk).exists())
+
+    def test_member_wipe_refused_when_production_and_staging_flags_conflict(self):
+        unit = PortalUnit.objects.create(slug="school-18", name="School 18", is_active=True)
+        family = PortalFamily.objects.create(unit=unit, slug="keep-me", name="Keep Me")
+        with override_settings(
+            DEBUG=True,
+            STAGING_SITE=True,
+            SITE_URL="https://www.yeanj.org",
+            ALLOWED_HOSTS=["yeanj.org", "www.yeanj.org", "yea-website-staging.onrender.com"],
+        ):
+            self.assertFalse(member_wipe_allowed())
+            with self.assertRaises(CommandError):
+                call_command("clear_portal_members", "--yes")
+        self.assertTrue(PortalFamily.objects.filter(pk=family.pk).exists())
+
+    def test_member_wipe_refused_when_allowed_hosts_include_production(self):
+        with override_settings(
+            DEBUG=True,
+            STAGING_SITE=True,
+            SITE_URL="https://yea-website-staging.onrender.com",
+            ALLOWED_HOSTS=["yea-website-staging.onrender.com", "yeanj.org"],
+        ):
+            self.assertFalse(member_wipe_allowed())
+
+    def test_build_sh_does_not_run_destructive_member_or_username_commands(self):
+        text = Path("build.sh").read_text()
+        self.assertNotIn("clear_portal_members", text)
+        self.assertNotIn("migrate_portal_usernames", text)
+        self.assertNotIn("PORTAL_CLEAR_MEMBERS", text)
+        self.assertNotIn("PORTAL_MIGRATE_USERNAMES", text)
+        self.assertIn("--if-missing", text)
+        self.assertIn("--skip-if-missing", text)
+
+    def test_migrate_portal_usernames_refuses_production(self):
+        with override_settings(
+            DEBUG=False,
+            STAGING_SITE=False,
+            SITE_URL="https://yeanj.org",
+            ALLOWED_HOSTS=["yeanj.org"],
+        ):
+            with self.assertRaises(CommandError) as raised:
+                call_command("migrate_portal_usernames", "--yes")
+        self.assertIn("yeanj.org", str(raised.exception))
+
+    def test_ensure_django_superuser_require_portal_admin_refuses_unit_staff(self):
+        User = get_user_model()
+        unit = PortalUnit.objects.create(slug="school-18", name="School 18", is_active=True)
+        staff = User.objects.create_user(username="staff:unitstaff", password="StaffPass123456")
+        PortalStaffAccount.objects.create(
+            user=staff,
+            unit=unit,
+            display_name="Unit Staff",
+            role="Unit staff",
+            is_active=True,
+        )
+        with self.assertRaises(CommandError):
+            call_command(
+                "ensure_django_superuser",
+                "--username",
+                "unitstaff",
+                "--require-portal-admin",
+            )
+        staff.refresh_from_db()
+        self.assertFalse(staff.is_superuser)
+
+    def test_ensure_django_superuser_skip_if_missing(self):
+        out = StringIO()
+        call_command(
+            "ensure_django_superuser",
+            "--username",
+            "nobody-here",
+            "--skip-if-missing",
+            stdout=out,
+        )
+        self.assertIn("No user found", out.getvalue())
+
+    def test_ensure_django_superuser_does_not_reactivate_disabled_admin(self):
+        User = get_user_model()
+        unit = PortalUnit.objects.create(slug="school-18", name="School 18", is_active=True)
+        admin = User.objects.create_user(
+            username="admin:yeaadmin",
+            password="AdminPass123456",
+            is_active=False,
+            is_staff=False,
+            is_superuser=False,
+        )
+        PortalStaffAccount.objects.create(
+            user=admin,
+            unit=unit,
+            display_name="YEA Admin",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=False,
+        )
+        out = StringIO()
+        call_command(
+            "ensure_django_superuser",
+            "--username",
+            "yeaadmin",
+            "--require-portal-admin",
+            "--skip-if-missing",
+            stdout=out,
+        )
+        admin.refresh_from_db()
+        self.assertFalse(admin.is_active)
+        self.assertFalse(admin.is_staff)
+        self.assertFalse(admin.is_superuser)
+        self.assertIn("disabled", out.getvalue().lower())

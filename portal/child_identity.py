@@ -44,9 +44,10 @@ def child_names_match(left, right):
     shorter, longer = sorted((left_tokens, right_tokens), key=len)
     if len(shorter) < 2:
         return False
-    if set(shorter) <= set(longer) and shorter[-1] in longer:
-        return True
-    return left_tokens[-1] == right_tokens[-1]
+    # Extra middle names are the same child. Different middle tokens
+    # ("Child A Rivera" vs "Child C Rivera") are different children even
+    # when the first and last tokens match.
+    return set(shorter) <= set(longer) and shorter[-1] in longer
 
 
 def child_name_in_collection(name, names):

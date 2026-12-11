@@ -1,6 +1,28 @@
 """Click-to-open how-to walkthroughs for staff, admin, and selected parent pages."""
 
 GUIDES = {
+    "ai-assistant": {
+        "title": "How to use the AI assistant",
+        "intro": "This is the approval queue for the YEA AI Administrative Assistant. The assistant can view reports and propose work. It cannot pay, refund, change passwords, or approve itself.",
+        "steps": [
+            {
+                "title": "Who can approve",
+                "body": "Only Jakera Jacobs can approve, reject, send back for revision, or suspend the AI account. No other staff can approve these requests.",
+            },
+            {
+                "title": "What the assistant can do",
+                "body": "It can view dashboards, enrollment, attendance summaries, billing totals, program schedules, and reports. Medical records, background checks, cards, bank details, and Social Security numbers stay hidden.",
+            },
+            {
+                "title": "Before a change runs",
+                "body": "Open the request. Check original vs proposed values, the reason, and the impact note. If the record changed, it must be reviewed again. Approve and run only the specific action on that request. Attendance, billing, tasks, schedules, and parent or staff emails stay at Approved – Manual Action Required until you complete them in the existing screens. Approved emails are not sent automatically.",
+            },
+            {
+                "title": "Who can change the approver",
+                "body": "The approver is set only with create_ai_assistant --approver. Portal screens and ordinary Django admin forms cannot change it. A person with Django shell or database superuser access could still change it; that is infrastructure access, not an application role.",
+            },
+        ],
+    },
     "dashboard": {
         "title": "How to start the day",
         "intro": "This is the Today page for the unit in the header. Use it to see who is here and jump to the work you need.",

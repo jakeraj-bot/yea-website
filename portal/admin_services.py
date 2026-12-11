@@ -520,6 +520,8 @@ def invite_staff_user(
     from .usernames import allocate_portal_username, display_username
 
     ensure_admin_config_seeded()
+    if (role or "").strip() == "AI Administrative Assistant":
+        raise ValueError("Create the AI assistant with create_ai_assistant, not Staff access.")
     User = get_user_model()
     base_login = email.split("@")[0].lower().replace(".", "")
     portal_type = "admin" if role == "Portal admin" else "staff"

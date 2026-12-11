@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from portal.models import PortalParentAccount, PortalStaffAccount
@@ -13,10 +13,22 @@ class Command(BaseCommand):
         parser.add_argument(
             "--yes",
             action="store_true",
-            help="Skip confirmation prompt (for deploy scripts).",
+            help="Skip confirmation prompt.",
+        )
+        parser.add_argument(
+            "--allow-on-production",
+            action="store_true",
+            help="Required to rename logins when SITE_URL or ALLOWED_HOSTS includes yeanj.org.",
         )
 
     def handle(self, *args, **options):
+        from portal.deploy_safety import live_production_site
+
+        if live_production_site() and not options["allow_on_production"]:
+            raise CommandError(
+                "Refusing to rename portal logins on yeanj.org. "
+                "This is not part of deploy. Pass --allow-on-production only for a one-time migration."
+            )
         if not options["yes"]:
             self.stdout.write(
                 "This prefixes stored usernames as parent:, staff:, or admin: "

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import auth_views, calendar_views, outside_program_views, password_reset_views, views, views_actions
+from . import auth_views, calendar_views, outside_program_views, password_reset_views, views, views_actions, views_ai
 
 urlpatterns = [
     path("", views.portal_home, name="portal_home"),
@@ -45,6 +45,13 @@ urlpatterns = [
         name="portal_admin_password_reset_complete",
     ),
     path("admin/logout/", auth_views.admin_logout, name="portal_admin_logout"),
+    path("admin/ai-assistant/", views_ai.ai_assistant_home, name="portal_ai_assistant"),
+    path("admin/ai-assistant/new/", views_ai.ai_request_create, name="portal_ai_request_create"),
+    path("admin/ai-assistant/account/suspend/", views_ai.ai_account_suspend, name="portal_ai_account_suspend"),
+    path("admin/ai-assistant/<slug:public_id>/", views_ai.ai_request_detail, name="portal_ai_request_detail"),
+    path("admin/ai-assistant/<slug:public_id>/review/", views_ai.ai_request_review, name="portal_ai_request_review"),
+    path("admin/ai-assistant/<slug:public_id>/cancel/", views_ai.ai_request_cancel, name="portal_ai_request_cancel"),
+    path("admin/ai-assistant/<slug:public_id>/reverse/", views_ai.ai_request_reverse, name="portal_ai_request_reverse"),
     path("staff/unit/switch/", views.staff_unit_switch, name="portal_staff_unit_switch"),
     path("switch/<slug:area>/", views.portal_area_switch, name="portal_area_switch"),
     path("signup/", auth_views.parent_signup, name="portal_parent_signup"),

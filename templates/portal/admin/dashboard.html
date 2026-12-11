@@ -7,6 +7,11 @@
 </section>
 <section class="page-content">
   <div class="container">
+    {% if can_approve_ai_requests and ai_pending_count %}
+    <div class="portal-callout card">
+      <p><a href="{% url 'portal_ai_assistant' %}">{{ ai_pending_count }} AI assistant request{{ ai_pending_count|pluralize }} waiting for your approval</a></p>
+    </div>
+    {% endif %}
     <div class="portal-stat-row portal-stat-row--colorful">
       <div class="portal-stat card">
         <span class="portal-stat-label">Children enrolled</span>

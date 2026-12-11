@@ -87,6 +87,9 @@
       <summary class="portal-nav-group-label">Overview</summary>
       <ul class="portal-nav portal-nav-admin">
         <li><a class="portal-nav-link portal-nav-admin-dashboard{% if admin_page_slug == 'dashboard' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='dashboard' %}" title="Overview">Overview</a></li>
+        {% if can_approve_ai_requests or is_ai_assistant %}
+        <li><a class="portal-nav-link{% if admin_page_slug == 'ai-assistant' %} is-active{% endif %}" href="{% url 'portal_ai_assistant' %}" title="AI assistant">AI assistant{% if ai_pending_count %} ({{ ai_pending_count }}){% endif %}</a></li>
+        {% endif %}
       </ul>
     </details>
 
@@ -122,7 +125,9 @@
       <summary class="portal-nav-group-label">Settings</summary>
       <ul class="portal-nav portal-nav-admin">
         <li><a class="portal-nav-link portal-nav-admin-accounts{% if admin_page_slug == 'billing-settings' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='billing-settings' %}" title="Member accounts">Member accounts</a></li>
+        {% if not is_ai_assistant %}
         <li><a class="portal-nav-link portal-nav-admin-permissions{% if admin_page_slug == 'billing-permissions' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='billing-permissions' %}" title="Billing permissions">Billing permissions</a></li>
+        {% endif %}
         <li><a class="portal-nav-link portal-nav-admin-email{% if admin_page_slug == 'email-settings' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='email-settings' %}" title="Email">Email</a></li>
         <li><a class="portal-nav-link portal-nav-admin-dropoff{% if admin_page_slug == 'drop-off' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='drop-off' %}" title="Drop-off">Drop-off</a></li>
         <li><a class="portal-nav-link portal-nav-admin-calendar{% if admin_page_slug == 'program-calendar' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='program-calendar' %}" title="Program calendar">Program calendar</a></li>
@@ -155,7 +160,9 @@
       <ul class="portal-nav portal-nav-admin">
         <li><a class="portal-nav-link portal-nav-admin-lessons{% if admin_page_slug == 'lesson-planner' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='lesson-planner' %}" title="AI lesson planner">AI lesson planner</a></li>
         <li><a class="portal-nav-link portal-nav-admin-licensing{% if admin_page_slug == 'licensing' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='licensing' %}" title="NJ licensing forms">NJ licensing forms</a></li>
+        {% if not hide_compliance_for_ai %}
         <li><a class="portal-nav-link portal-nav-admin-compliance{% if admin_page_slug == 'staff-compliance' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='staff-compliance' %}" title="Staff compliance">Staff compliance</a></li>
+        {% endif %}
         <li><a class="portal-nav-link portal-nav-admin-checkin{% if admin_page_slug == 'checkin-settings' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='checkin-settings' %}" title="Check-in options">Check-in options</a></li>
         <li><a class="portal-nav-link portal-nav-admin-reports{% if admin_page_slug == 'reports' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='reports' %}" title="Organization reports">Organization reports</a></li>
       </ul>

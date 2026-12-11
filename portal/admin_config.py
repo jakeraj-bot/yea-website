@@ -80,12 +80,17 @@ def ensure_admin_config_minimal():
         )
     for role in PORTAL_STAFF_ROLES:
         PortalStaffRole.objects.update_or_create(name=role, defaults={"is_system": True})
+    PortalStaffRole.objects.update_or_create(
+        name="AI Administrative Assistant",
+        defaults={"is_system": True},
+    )
     defaults = [
         ("Unit staff", True, False, False, False, False, False, False, False),
         ("Unit director", True, True, False, False, False, False, False, False),
         ("Portal admin", True, True, True, True, True, True, True, True),
         ("Front desk staff", True, False, True, True, True, True, False, False),
         ("Program director", False, False, False, False, True, True, True, False),
+        ("AI Administrative Assistant", False, False, False, False, False, False, False, False),
     ]
     for (
         role_name,
@@ -692,7 +697,11 @@ def save_checkin_settings(data):
 
 def get_staff_roles_admin():
     ensure_admin_config_seeded()
-    return list(PortalStaffRole.objects.order_by("name").values_list("name", flat=True))
+    return list(
+        PortalStaffRole.objects.exclude(name="AI Administrative Assistant")
+        .order_by("name")
+        .values_list("name", flat=True)
+    )
 
 
 def save_custom_role(name):

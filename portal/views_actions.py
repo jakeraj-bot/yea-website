@@ -2480,7 +2480,10 @@ def family_child_unit(request, family_slug):
     else:
         fallback = reverse("portal_staff_family_detail", kwargs={"family_slug": family_slug})
         families_page = reverse("portal_staff_page", kwargs={"page": "families"})
-        unit = resolve_staff_unit(request)
+        # Destination site is POST unit_slug. Do not treat that as the staff
+        # person's current working school — program directors can see every
+        # site, so that collision hid the child and skipped the move.
+        unit = resolve_staff_unit(request, allow_posted_slug=False)
         portal_area = "staff"
         if not unit and get_staff_account(request.user) and not admin_ok:
             messages.error(request, "Portal unit not configured.")

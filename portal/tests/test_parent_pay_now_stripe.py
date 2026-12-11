@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from portal.billing_services import post_charge, post_credit
 from portal.email_templates import parent_portal_url
+from portal.payment_emails import set_charge_posted_emails_enabled
 from portal.models import (
     PortalChild,
     PortalFamily,
@@ -120,6 +121,7 @@ class ParentPayNowStripeTests(TestCase):
     @override_settings(PORTAL_PREVIEW_MODE=False)
     def test_email_pay_link_goes_to_payment_page(self):
         self.assertTrue(parent_portal_url().endswith("/portal/parent/payment/"))
+        set_charge_posted_emails_enabled(True)
         with patch("portal.email_templates.send_site_email", return_value=1) as send_email:
             post_charge(
                 self.family,

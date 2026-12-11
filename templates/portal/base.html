@@ -40,6 +40,11 @@
   {% if show_dev_hints %}
   {% include "portal/includes/preview_banner.html" %}
   {% endif %}
+  {% if is_ai_assistant %}
+  <div class="portal-preview-banner" role="status">
+    <div><strong>YEA AI Administrative Assistant.</strong> View-only. Propose changes for Jakera Jacobs — this account cannot approve itself, take payments, or change permissions.</div>
+  </div>
+  {% endif %}
   {% if admin_support_preview %}
   <div class="portal-preview-banner portal-support-view-banner" role="status">
     <div>

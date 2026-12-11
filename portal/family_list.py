@@ -786,10 +786,50 @@ def is_waitlist_only_household(apps, active_children=None):
     return True
 
 
-def _units_by_slug():
+def _duplicate_name_keys_from(families):
+    """Same-unit last-name collisions among already-loaded family rows."""
+    counts = {}
+    for family in families:
+        key = (family.unit_id, (family.name or "").casefold())
+        counts[key] = counts.get(key, 0) + 1
+    return {key for key, n in counts.items() if n > 1}
+
+
+def _units_from_families(families):
+    """Build a slug map from prefetched family/child units — no extra query."""
+    units = {}
+    for family in families:
+        unit = getattr(family, "unit", None)
+        if unit and getattr(unit, "slug", None):
+            units[unit.slug] = unit
+        for child in family.children.all():
+            child_unit = getattr(child, "unit", None)
+            if child_unit and getattr(child_unit, "slug", None):
+                units[child_unit.slug] = child_unit
+    return units
+
+
+def _units_for_family_rows(families):
+    """Prefetched units plus one query only for application sites not already loaded."""
+    from enrollment.locations import LEGACY_LOCATION_TO_UNIT_SLUG
+
     from .models import PortalUnit
 
-    return {unit.slug: unit for unit in PortalUnit.objects.filter(is_active=True)}
+    units = _units_from_families(families)
+    needed = set()
+    for family in families:
+        for app in family.enrollment_applications.all():
+            key = app.program_location or ""
+            slug = key.replace("_", "-")
+            if slug and slug not in units:
+                needed.add(slug)
+            legacy = LEGACY_LOCATION_TO_UNIT_SLUG.get(key)
+            if legacy and legacy not in units:
+                needed.add(legacy)
+    if needed:
+        for unit in PortalUnit.objects.filter(is_active=True, slug__in=needed):
+            units[unit.slug] = unit
+    return units
 
 
 def _unit_for_enrollment_key(key, units_by_slug):
@@ -820,7 +860,7 @@ def live_family_child_rows(families, *, staff_unit=None, include_parent_login=Fa
     approved child on the Inactive tab. Make inactive toggles the existing
     child — it does not create a second child, family, or Active row.
     """
-    from enrollment.portal_integration import family_display_label, family_name_duplicate_keys
+    from enrollment.portal_integration import family_display_label
 
     from .unit_visibility import application_belongs_to_unit, child_belongs_to_unit, unit_label_for_child
 
@@ -828,8 +868,8 @@ def live_family_child_rows(families, *, staff_unit=None, include_parent_login=Fa
     family_ids = [family.pk for family in families]
     balances = child_balance_maps(family_ids)
     household_totals = household_ledger_totals(family_ids)
-    duplicate_keys = family_name_duplicate_keys()
-    units_by_slug = _units_by_slug()
+    duplicate_keys = _duplicate_name_keys_from(families)
+    units_by_slug = _units_for_family_rows(families)
     rows = []
     for family in families:
         if getattr(family, "slug", "") == "practice":

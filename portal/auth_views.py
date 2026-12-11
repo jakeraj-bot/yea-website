@@ -298,7 +298,14 @@ def admin_login(request):
         elif form.is_valid():
             user = form.get_user()
             account = get_staff_account(user)
-            if not account or not is_portal_admin(user):
+            from .ai_assistant import is_ai_account, is_ai_assistant_user, is_ai_suspended, log_ai_event
+            from .staff_auth import get_staff_account_any
+
+            if is_ai_account(get_staff_account_any(user)) and is_ai_suspended(user):
+                _record_failed_login(request, "admin")
+                log_ai_event(request, user=user, event_type="login_blocked", details="AI assistant is suspended.")
+                messages.error(request, "The AI assistant account is suspended.")
+            elif not account or not (is_portal_admin(user) or is_ai_assistant_user(user)):
                 _record_failed_login(request, "admin")
                 messages.error(
                     request,

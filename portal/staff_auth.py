@@ -35,9 +35,11 @@ def clear_portal_auth(request):
 
 
 def is_admin_portal_authenticated(request):
+    from .ai_assistant import is_ai_assistant_user
+
     return (
         request.user.is_authenticated
-        and is_portal_admin(request.user)
+        and (is_portal_admin(request.user) or is_ai_assistant_user(request.user))
         and get_portal_auth(request) == "admin"
     )
 
@@ -55,7 +57,9 @@ def can_open_staff_portal(user):
 
 
 def can_open_admin_portal(user):
-    return is_portal_admin(user)
+    from .ai_assistant import is_ai_assistant_user
+
+    return is_portal_admin(user) or is_ai_assistant_user(user)
 
 
 def activate_portal_area(request, area):
@@ -92,6 +96,21 @@ def get_staff_account(user):
     return account
 
 
+def get_staff_account_any(user):
+    """Staff account including a suspended AI assistant (is_active=False)."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return None
+    if hasattr(user, "_yea_staff_account_any"):
+        return user._yea_staff_account_any
+    account = (
+        PortalStaffAccount.objects.filter(user=user)
+        .select_related("unit", "user")
+        .first()
+    )
+    user._yea_staff_account_any = account
+    return account
+
+
 def is_program_director(account):
     return bool(account and account.role == ROLE_PROGRAM_DIRECTOR)
 
@@ -104,6 +123,8 @@ def is_portal_admin(user):
     account = get_staff_account(user)
     if not account:
         return False
+    if getattr(account, "is_ai_account", False):
+        return False
     if is_program_director(account) or is_front_desk(account):
         return False
     return account.role == ROLE_PORTAL_ADMIN or account.all_units_access
@@ -115,6 +136,20 @@ def sync_django_backend_access(user):
         return user
     if hasattr(user, "_yea_staff_account"):
         delattr(user, "_yea_staff_account")
+    if hasattr(user, "_yea_staff_account_any"):
+        delattr(user, "_yea_staff_account_any")
+    account = get_staff_account(user)
+    if getattr(get_staff_account_any(user), "is_ai_account", False):
+        fields = []
+        if user.is_superuser:
+            user.is_superuser = False
+            fields.append("is_superuser")
+        if user.is_staff:
+            user.is_staff = False
+            fields.append("is_staff")
+        if fields:
+            user.save(update_fields=fields)
+        return user
     if not is_portal_admin(user):
         return user
     fields = []
@@ -209,6 +244,8 @@ def staff_accessible_units(user):
         if portal_preview_mode():
             return _real_staff_units(PortalUnit.objects.filter(is_active=True))
         return PortalUnit.objects.none()
+    if getattr(account, "is_ai_account", False) and account.is_active and not account.ai_suspended:
+        return _real_staff_units(PortalUnit.objects.filter(is_active=True))
     if account.all_units_access or account.role == ROLE_PORTAL_ADMIN or is_program_director(account):
         return _real_staff_units(PortalUnit.objects.filter(is_active=True))
     extra = account.accessible_units.filter(is_active=True)
@@ -228,19 +265,18 @@ def _remember_staff_unit(request, unit):
         request.session.modified = True
 
 
-def _requested_staff_unit_slug(request):
+def _requested_staff_unit_slug(request, *, allow_posted_slug=True):
     """School the staff menu asked for, then the session, then nothing."""
     posted = ""
-    if request.method == "POST":
+    if allow_posted_slug and request.method == "POST":
         posted = (request.POST.get("unit_slug") or "").strip()
-    return posted or (request.GET.get("unit_slug") or "").strip() or (
-        request.session.get("staff_unit_slug") or ""
-    ).strip()
+    get_slug = (request.GET.get("unit_slug") or "").strip() if allow_posted_slug else ""
+    return posted or get_slug or (request.session.get("staff_unit_slug") or "").strip()
 
 
-def resolve_staff_unit(request):
+def resolve_staff_unit(request, *, allow_posted_slug=True):
     accessible = staff_accessible_units(request.user)
-    slug = _requested_staff_unit_slug(request)
+    slug = _requested_staff_unit_slug(request, allow_posted_slug=allow_posted_slug)
     if slug:
         unit = accessible.filter(slug=slug).first()
         if unit:
@@ -272,6 +308,14 @@ def _can_access_unit(user, unit):
 
 
 def billing_permissions_for_staff(account=None, portal_area="staff"):
+    if account and getattr(account, "is_ai_account", False):
+        return {
+            "can_add_charge": False,
+            "can_delete_charge": False,
+            "can_add_credit": False,
+            "can_edit_family_plans": False,
+            "role_label": account.role,
+        }
     if portal_area == "admin" or (
         account
         and (account.role == ROLE_PORTAL_ADMIN or account.all_units_access)
@@ -294,6 +338,8 @@ def billing_permissions_for_staff(account=None, portal_area="staff"):
 
 def is_org_admin_account(account):
     """Jakera's Portal admin role (not Program director or front desk)."""
+    if account and getattr(account, "is_ai_account", False):
+        return False
     return bool(
         account
         and (account.role == ROLE_PORTAL_ADMIN or account.all_units_access)
@@ -304,6 +350,8 @@ def is_org_admin_account(account):
 
 def can_delete_attendance(account=None, portal_area="staff", user=None):
     """Portal admin always can. Other staff only when the flag is granted."""
+    if account and getattr(account, "is_ai_account", False):
+        return False
     if portal_area == "admin":
         return True
     if portal_preview_mode():
@@ -322,6 +370,8 @@ def can_edit_enrollment_application(account, portal_area="staff"):
     Staff permissions — including front desk and program director.
     Admin portal sessions are already portal-admin-authenticated.
     """
+    if account and getattr(account, "is_ai_account", False):
+        return False
     if portal_area == "admin":
         return True
     if portal_preview_mode():
@@ -341,6 +391,12 @@ def can_switch_member_unit(account, portal_area="staff"):
 
 
 def application_permissions_for_staff(account=None, portal_area="staff"):
+    if account and getattr(account, "is_ai_account", False):
+        return {
+            "can_approve_applications": False,
+            "can_approve_waitlist": False,
+            "can_edit_applications": False,
+        }
     can_edit = can_edit_enrollment_application(account, portal_area)
     if portal_area == "admin" or (account and (account.role == "Portal admin" or account.all_units_access)):
         return {

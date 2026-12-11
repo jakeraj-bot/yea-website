@@ -33,6 +33,26 @@ class ParentLanguageMiddleware:
         return response
 
 
+class AIAssistantGuardMiddleware:
+    """Default-deny fence for the AI assistant. Explicit allowlists only."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from .ai_assistant import ai_access_denied_response, is_ai_account
+        from .staff_auth import get_staff_account_any
+
+        user = getattr(request, "user", None)
+        account = get_staff_account_any(user) if user and getattr(user, "is_authenticated", False) else None
+        if not is_ai_account(account):
+            return self.get_response(request)
+        denied = ai_access_denied_response(request)
+        if denied is not None:
+            return denied
+        return self.get_response(request)
+
+
 class PortalActivityMiddleware:
     """Log successful portal writes that views did not log explicitly."""
 
