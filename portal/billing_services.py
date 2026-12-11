@@ -164,7 +164,7 @@ _AUTO_HINT = re.compile(
 )
 _CC_WK_PAIR = re.compile(r"CC WK\s+(\d+)\s*[–&-]+\s*(\d+)", re.I)
 _CC_WK = re.compile(r"CC WK\s+(\d+)", re.I)
-_WK_LIST = re.compile(r"for Wk\s+([\d,\s]+)|for CC WK\s+([\d,\s]+)", re.I)
+_WK_LIST = re.compile(r"(?:for\s+)?(?:Wk|CC WK)\s+([\d,\s]+)", re.I)
 
 
 def looks_like_auto_plan_charge(description):
@@ -195,13 +195,13 @@ def _cadence_from_description(text, fallback="Weekly"):
 
 
 def _numbers_from_description(text):
-    listed = _WK_LIST.search(text or "")
-    if listed:
-        blob = listed.group(1) or listed.group(2) or ""
-        return [int(n) for n in re.findall(r"\d+", blob)]
     pair = _CC_WK_PAIR.search(text or "")
     if pair:
         return [int(pair.group(1)), int(pair.group(2))]
+    listed = _WK_LIST.search(text or "")
+    if listed:
+        blob = listed.group(1) or ""
+        return [int(n) for n in re.findall(r"\d+", blob)]
     return [int(n) for n in _CC_WK.findall(text or "")]
 
 
@@ -250,7 +250,12 @@ def _biweekly_numbers(numbers, calendar=None):
 
 
 def rebuilt_auto_charge_description(entry):
-    from .agency_weeks import automatic_charge_name, cadence_key, program_weeks_covering_charge
+    from .agency_weeks import (
+        automatic_charge_name,
+        billing_month_date_for_charge,
+        cadence_key,
+        program_weeks_covering_charge,
+    )
 
     text = entry.description or ""
     kind = _kind_from_description(text)
@@ -280,7 +285,11 @@ def rebuilt_auto_charge_description(entry):
         cadence,
         kind=kind,
         week_numbers=numbers,
-        month_date=entry.date if cadence_key(cadence) == "monthly" else None,
+        month_date=(
+            billing_month_date_for_charge(entry.date)
+            if cadence_key(cadence) == "monthly"
+            else None
+        ),
         week_spans=spans,
     )
 
@@ -1911,7 +1920,11 @@ def _post_4cs_copay_period(locked, today, plan=None):
                 "4cs_copay",
                 period["label"],
                 week_numbers=numbers,
-                month_date=charge_date if cadence_key(target.billing_plan) == "monthly" else None,
+                month_date=(
+                    period.get("month_date")
+                    if cadence_key(target.billing_plan) == "monthly"
+                    else None
+                ),
                 week_spans=spans,
             ),
             is_manual=False,
@@ -1969,6 +1982,7 @@ def _post_regular_plan_charge(child, target, today):
         week_spans = [
             (week.week_start, week.week_end) for week in details.get("weeks") or []
         ]
+        month_date = details.get("month_date")
         period_label = None
         if week_count == 0:
             target.last_auto_charge_date = charge_date
@@ -1991,7 +2005,7 @@ def _post_regular_plan_charge(child, target, today):
                 "tuition",
                 period_label=period_label,
                 week_numbers=week_numbers,
-                month_date=charge_date,
+                month_date=month_date,
                 week_spans=week_spans,
             ),
             is_manual=False,
@@ -2025,7 +2039,6 @@ def _post_regular_plan_charge(child, target, today):
                 target.billing_plan,
                 "tuition",
                 week_numbers=week_numbers,
-                month_date=charge_date,
                 week_spans=week_spans,
             ),
             is_manual=False,
@@ -2063,8 +2076,29 @@ def _run_due_extra_plan(plan, today):
     return did_post
 
 
+def due_plan_charge_children(today=None, child=None):
+    """Active children whose automatic plan charges are due. Does not post."""
+    from django.db.models import Q
+
+    today = today or timezone.localdate()
+    due = PortalChild.objects.select_related("family").filter(
+        is_active=True,
+        auto_charge=True,
+        next_charge_date__isnull=False,
+        next_charge_date__lte=today,
+        family__status="Active",
+    ).filter(Q(billing_amount__gt=0) | Q(agency_profiles__isnull=False)).distinct()
+    if child is not None:
+        due = due.filter(pk=child.pk)
+    return list(due)
+
+
 def run_due_plan_charges(today=None, child=None, plan=None):
-    """Post due child plan charges and advance each next charge date."""
+    """Post due child plan charges and advance each next charge date.
+
+    Call this from the scheduled management command, plan-save, or the
+    Member billing POST. GET/page-load paths must not invoke it.
+    """
     from django.db.models import Q
 
     today = today or timezone.localdate()
@@ -2086,15 +2120,7 @@ def run_due_plan_charges(today=None, child=None, plan=None):
             if only_child is not None or only_plan is not None:
                 raise
         return posted
-    due = PortalChild.objects.select_related("family").filter(
-        is_active=True,
-        auto_charge=True,
-        next_charge_date__isnull=False,
-        next_charge_date__lte=today,
-        family__status="Active",
-    ).filter(Q(billing_amount__gt=0) | Q(agency_profiles__isnull=False)).distinct()
-    if only_child is not None:
-        due = due.filter(pk=only_child.pk)
+    due = due_plan_charge_children(today=today, child=only_child)
     for due_child in due:
         try:
             with transaction.atomic():
