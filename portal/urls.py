@@ -449,6 +449,11 @@ urlpatterns = [
         name="portal_admin_bulk_billing_post",
     ),
     path(
+        "admin/member-billing/post-due/",
+        views_actions.admin_post_due_plan_charges,
+        name="portal_admin_post_due_plan_charges",
+    ),
+    path(
         "admin/profile-change/",
         views_actions.admin_profile_change_action,
         name="portal_admin_profile_change",

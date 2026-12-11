@@ -104,7 +104,11 @@
     {% if scheduled_plan_charges %}
     <div class="portal-panel card">
       <h2>Scheduled automatic charges</h2>
-      <p class="form-note">These child plans post on the date you set. Opening this page also posts any charges that are already due.</p>
+      <p class="form-note">These child plans post on the date you set. Use Post due charges or <code>python manage.py run_scheduled_plan_charges</code> on the web service. Opening this page does not post charges.</p>
+      <form method="post" action="{% if portal_live %}{% url 'portal_admin_post_due_plan_charges' %}{% else %}#{% endif %}" style="margin:0 0 1rem;">
+        {% if portal_live %}{% csrf_token %}{% endif %}
+        <button type="submit" class="btn btn-primary"{% if not portal_live %} disabled{% endif %}>Post due charges</button>
+      </form>
       <div class="portal-table-wrap">
         <table class="portal-table">
           <thead>

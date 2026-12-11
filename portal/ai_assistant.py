@@ -170,6 +170,11 @@ def is_ai_account(account):
     return bool(account and getattr(account, "is_ai_account", False))
 
 
+def request_is_ai_account(request):
+    """True for the dedicated yea-ai login, including a suspended session."""
+    return is_ai_account(_account(getattr(request, "user", None)))
+
+
 def is_ai_assistant_user(user):
     account = _account(user)
     return bool(is_ai_account(account) and account.is_active and not account.ai_suspended)

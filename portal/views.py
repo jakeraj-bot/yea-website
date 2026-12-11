@@ -563,13 +563,13 @@ def _family_hub_context(request, area, family_slug, page_title, family_tab, **ex
 
 
 def _family_billing_bundle(request, area, family_slug):
+    from .ai_assistant import request_is_ai_account
     from .billing_services import (
         MONTH_DAYS,
         WEEKDAYS,
         get_family_for_billing,
         get_refundable_payments,
         prepare_billing_for_staff,
-        run_due_plan_charges,
     )
     from .staff_auth import billing_permissions_for_staff, get_staff_account
 
@@ -580,14 +580,12 @@ def _family_billing_bundle(request, area, family_slug):
     unit = None if area == "admin" else _staff_unit(request)
     refundable_payments = []
     staff_stripe_enabled = stripe_configured()
+    ai_readonly = request_is_ai_account(request)
     if _portal_families_live() and (area == "admin" or unit):
-        posted = run_due_plan_charges()
-        if posted:
-            messages.success(request, f"Posted {len(posted)} scheduled plan charge(s).")
         family = get_family_for_billing(family_slug, unit, family_id=_family_id_from_request(request))
         if not family:
             return None
-        if staff_stripe_enabled:
+        if staff_stripe_enabled and not ai_readonly:
             from .stripe_services import confirm_checkout_payment, reconcile_pending_stripe_payments_for_family
 
             session_id = (request.GET.get("session_id") or "").strip()
@@ -5033,9 +5031,12 @@ def admin_page(request, page):
     if page == "program-calendar":
         from .agency_weeks import program_calendar_form
 
+        from .ai_assistant import request_is_ai_account
+
         context["calendar"] = program_calendar_form(
             month=request.GET.get("month"),
             tab=request.GET.get("tab"),
+            persist=not request_is_ai_account(request),
         )
     if page == "member-billing":
         unit_slug = request.GET.get("unit", "")
@@ -5050,12 +5051,8 @@ def admin_page(request, page):
                 build_bulk_charge_preview,
                 get_org_ledger_live,
                 get_scheduled_plan_charges,
-                run_due_plan_charges,
             )
 
-            posted = run_due_plan_charges()
-            if posted:
-                messages.success(request, f"Posted {len(posted)} scheduled plan charge(s).")
             context["units"] = get_units_live()
             context["scheduled_plan_charges"] = get_scheduled_plan_charges()
             context["bulk_filter"] = {

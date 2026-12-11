@@ -662,6 +662,28 @@ def admin_bulk_billing_post(request):
 
 @admin_login_required_post
 @require_POST
+def admin_post_due_plan_charges(request):
+    from django.http import HttpResponseForbidden
+    from django.urls import reverse
+
+    from .ai_assistant import request_is_ai_account
+    from .billing_services import run_due_plan_charges
+
+    redirect_url = reverse("portal_admin_page", kwargs={"page": "member-billing"})
+    if request_is_ai_account(request):
+        return HttpResponseForbidden("The AI assistant cannot post charges.")
+    if not _admin_needs_live(request):
+        return redirect(redirect_url)
+    posted = run_due_plan_charges()
+    if posted:
+        messages.success(request, f"Posted {len(posted)} scheduled plan charge(s).")
+    else:
+        messages.info(request, "No scheduled plan charges were due.")
+    return redirect(redirect_url)
+
+
+@admin_login_required_post
+@require_POST
 def admin_staff_edit(request):
     from .admin_services import update_staff_user
 
