@@ -711,12 +711,19 @@ class AIAssistantTests(TestCase):
 
 
 def _close_thread_connections():
+    from django.db import connections
+
     connection.close()
+    connections.close_all()
 
 
 @override_settings(PORTAL_PREVIEW_MODE=False)
 class AIAssistantConcurrencyTests(TransactionTestCase):
     """Simultaneous approval and unique-constraint coverage for SQLite and PostgreSQL."""
+
+    def tearDown(self):
+        _close_thread_connections()
+        super().tearDown()
 
     def setUp(self):
         User = get_user_model()

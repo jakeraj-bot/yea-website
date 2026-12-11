@@ -534,6 +534,13 @@ class DryRunAndSchedulerTests(TestCase):
 
 
 class ConcurrentSchedulerTests(TransactionTestCase):
+    def tearDown(self):
+        close_old_connections()
+        from django.db import connections
+
+        connections.close_all()
+        super().tearDown()
+
     def test_second_run_does_not_repost_same_week(self):
         _start_program()
         unit = PortalUnit.objects.create(slug="school-18", name="School 18", is_active=True)
