@@ -28,7 +28,7 @@ MAX_PREVIEW = 500
 
 _SKIP_KIND = (
     r"membership|late fee|late pickup|drop[- ]?in|refund|payment|credit|"
-    r"summer|camp|adjustment|registration|supply fee|returned check|"
+    r"summer|camp|adjustment|attendance|registration|supply fee|returned check|"
     r"agency payment|4cs agency"
 )
 _HAS_CADENCE = r"monthly charge|weekly charge|bi-weekly|biweekly|bi weekly|cc wk|copay|4cs"
@@ -36,6 +36,10 @@ _HAS_CADENCE = r"monthly charge|weekly charge|bi-weekly|biweekly|bi weekly|cc wk
 _SKIP_KIND_RE = re.compile(_SKIP_KIND, re.I)
 _HAS_CADENCE_RE = re.compile(_HAS_CADENCE, re.I)
 _CC_WK_RE = re.compile(r"CC WK\s+(\d+)", re.I)
+_PROGRAM_HINT_RE = re.compile(
+    r"before\s*care|after\s*care|beforecare|aftercare|drop-?off",
+    re.I,
+)
 
 
 def _kind_from_original_description(text):
@@ -62,13 +66,14 @@ def _cadence_from_original_description(text):
     return ""
 
 
-def fingerprint_for(entry):
+def fingerprint_for(entry, proposed=""):
     return dumps(
         {
             "id": entry.pk,
             "description": entry.description or "",
             "amount": str(entry.amount),
             "date": entry.date.isoformat() if entry.date else "",
+            "proposed": proposed or "",
         },
         salt=SIGNING_SALT,
         compress=True,
@@ -157,9 +162,13 @@ def _member_label(entry):
     return child or family or "—"
 
 
+def _week_numbers(text):
+    return [int(n) for n in _CC_WK_RE.findall(text or "")]
+
+
 def _reason_for_change(old, proposed, cadence):
-    old_numbers = [int(n) for n in _CC_WK_RE.findall(old or "")]
-    new_numbers = [int(n) for n in _CC_WK_RE.findall(proposed or "")]
+    old_numbers = _week_numbers(old)
+    new_numbers = _week_numbers(proposed)
     if old_numbers and new_numbers and old_numbers != new_numbers:
         return (
             "Week number in the old description does not match the program calendar "
@@ -168,6 +177,82 @@ def _reason_for_change(old, proposed, cadence):
     if old != proposed:
         return "Description rebuilt from the posting date and the configured program calendar."
     return "Already matches the program calendar."
+
+
+def classify_description_correction(entry, proposed, error):
+    """Decide whether a rebuilt description is a definite correction or review-only."""
+    original = entry.description or ""
+    if error:
+        return {
+            "eligible": False,
+            "review": True,
+            "reason": error,
+            "proposed": proposed or "",
+        }
+    original_numbers = _week_numbers(original)
+    proposed_numbers = _week_numbers(proposed)
+    cadence = _cadence_from_original_description(original)
+    key = cadence_key(cadence)
+    program_hint = bool(_PROGRAM_HINT_RE.search(original))
+
+    if original_numbers and original_numbers == proposed_numbers:
+        return {
+            "eligible": False,
+            "review": False,
+            "reason": "Already matches the program calendar week numbers.",
+            "proposed": proposed,
+        }
+    if proposed == original:
+        return {
+            "eligible": False,
+            "review": False,
+            "reason": "Already matches the program calendar.",
+            "proposed": proposed,
+        }
+    if program_hint and original_numbers and original_numbers != proposed_numbers:
+        return {
+            "eligible": False,
+            "review": True,
+            "reason": (
+                "Program-specific charge — review manually so before/after care "
+                "identifiers are preserved."
+            ),
+            "proposed": proposed,
+        }
+    if key == "monthly" and original_numbers and proposed_numbers:
+        orig_set = set(original_numbers)
+        prop_set = set(proposed_numbers)
+        if orig_set != prop_set:
+            return {
+                "eligible": False,
+                "review": True,
+                "reason": (
+                    "Partial-month, split-contract, or nonstandard monthly charge — "
+                    "review manually rather than replacing with the full calendar month."
+                ),
+                "proposed": proposed,
+            }
+    if key == "biweekly" and original_numbers:
+        if set(original_numbers) != set(proposed_numbers) or len(original_numbers) != 2:
+            return {
+                "eligible": False,
+                "review": True,
+                "reason": "Nonstandard biweekly cycle — review manually.",
+                "proposed": proposed,
+            }
+    if key == "weekly" and len(original_numbers) > 1:
+        return {
+            "eligible": False,
+            "review": True,
+            "reason": "Description lists multiple weeks on a weekly charge — review manually.",
+            "proposed": proposed,
+        }
+    return {
+        "eligible": True,
+        "review": False,
+        "reason": _reason_for_change(original, proposed, cadence),
+        "proposed": proposed,
+    }
 
 
 def preview_description_corrections(
@@ -199,6 +284,29 @@ def preview_description_corrections(
         scanned += 1
         skip = _skip_reason(entry, include_manual=include_manual)
         if skip:
+            text = entry.description or ""
+            if re.search(r"attendance|\badjust", text, re.I) and entry.entry_type == "charge":
+                rows.append(
+                    {
+                        "id": entry.pk,
+                        "date": entry.date.isoformat(),
+                        "member": _member_label(entry),
+                        "family_name": entry.family.name,
+                        "child_name": entry.child_name or "",
+                        "unit": entry.family.unit.name if entry.family.unit_id else "",
+                        "existing": entry.description,
+                        "proposed": "",
+                        "amount": f"{entry.amount:.2f}",
+                        "reason": "Attendance or adjustment charge — review manually.",
+                        "cadence": _cadence_from_original_description(text),
+                        "program": PROGRAM_LABELS.get(_program_key_for_entry(entry), ""),
+                        "token": "",
+                        "eligible": False,
+                        "review": True,
+                    }
+                )
+                if len(rows) >= limit:
+                    break
             continue
         original_cadence = _cadence_from_original_description(entry.description)
         if cadence_key_filter and cadence_key(original_cadence) != cadence_key_filter:
@@ -207,16 +315,10 @@ def preview_description_corrections(
         if program_filter and entry_program != program_filter:
             continue
         proposed, error = proposed_auto_charge_description(entry)
-        if error:
-            continue
-        if proposed == (entry.description or ""):
+        classified = classify_description_correction(entry, proposed, error)
+        if not classified["eligible"] and not classified["review"]:
             if not include_already_correct:
                 continue
-            reason = "Already matches the program calendar."
-            eligible = False
-        else:
-            reason = _reason_for_change(entry.description, proposed, original_cadence)
-            eligible = True
         rows.append(
             {
                 "id": entry.pk,
@@ -226,13 +328,18 @@ def preview_description_corrections(
                 "child_name": entry.child_name or "",
                 "unit": entry.family.unit.name if entry.family.unit_id else "",
                 "existing": entry.description,
-                "proposed": proposed,
+                "proposed": classified["proposed"],
                 "amount": f"{entry.amount:.2f}",
-                "reason": reason,
+                "reason": classified["reason"],
                 "cadence": original_cadence,
                 "program": PROGRAM_LABELS.get(entry_program, entry_program),
-                "token": fingerprint_for(entry),
-                "eligible": eligible,
+                "token": (
+                    fingerprint_for(entry, proposed=classified["proposed"])
+                    if classified["eligible"] and classified["proposed"]
+                    else ""
+                ),
+                "eligible": classified["eligible"],
+                "review": classified["review"],
             }
         )
         if len(rows) >= limit:
@@ -291,6 +398,27 @@ def apply_description_corrections(tokens, request=None):
             proposed, error = proposed_auto_charge_description(entry)
             if error or not proposed:
                 skipped.append({"id": entry.pk, "reason": error or "No proposed description."})
+                continue
+            classified = classify_description_correction(entry, proposed, error)
+            if not classified["eligible"]:
+                skipped.append(
+                    {
+                        "id": entry.pk,
+                        "reason": classified["reason"] or "This charge needs manual review.",
+                    }
+                )
+                continue
+            token_proposed = payload.get("proposed")
+            if token_proposed is None or token_proposed != proposed:
+                skipped.append(
+                    {
+                        "id": entry.pk,
+                        "reason": (
+                            "Calendar or proposed correction changed after preview. "
+                            "Run a new preview before applying."
+                        ),
+                    }
+                )
                 continue
             if proposed == entry.description:
                 skipped.append({"id": entry.pk, "reason": "Already matches the program calendar."})

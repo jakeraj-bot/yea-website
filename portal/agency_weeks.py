@@ -1219,6 +1219,55 @@ def _parent_weeks_for_periods(profile, start_from=None):
     return weeks, calendar
 
 
+def _spans_overlap(first, second):
+    if not first or not second:
+        return False
+    return first[0] <= second[1] and second[0] <= first[1]
+
+
+def _choose_weeks_for_service_monday(group, calendar):
+    """Keep split-week renewals; drop overlapping copies of the same days."""
+    if len(group) <= 1:
+        return list(group)
+    spans = [(week, parent_span_for_week(week, calendar)) for week in group]
+    overlap = False
+    for index, (_week, span) in enumerate(spans):
+        for _other, other_span in spans[index + 1 :]:
+            if _spans_overlap(span, other_span):
+                overlap = True
+                break
+        if overlap:
+            break
+    if not overlap:
+        return list(group)
+    posted = [week for week in group if week.parent_posted]
+    if posted:
+        return [posted[0]]
+    monday = group[0].week_start - timedelta(days=group[0].week_start.weekday())
+
+    def _covers_monday(week):
+        profile = week.profile
+        start_ok = profile.auth_start is None or profile.auth_start <= monday
+        end_ok = profile.auth_end is None or profile.auth_end >= monday
+        return start_ok and end_ok
+
+    covering = [week for week in group if _covers_monday(week)]
+    pool = covering or list(group)
+    return [max(pool, key=lambda week: (week.profile.auth_start or date.min, week.pk))]
+
+
+def _dedupe_overlapping_parent_weeks(weeks, calendar):
+    """One copay row per covered service week when authorizations overlap."""
+    by_monday = {}
+    for week in weeks:
+        monday = week.week_start - timedelta(days=week.week_start.weekday())
+        by_monday.setdefault(monday, []).append(week)
+    chosen = []
+    for monday in sorted(by_monday):
+        chosen.extend(_choose_weeks_for_service_monday(by_monday[monday], calendar))
+    return chosen
+
+
 def _parent_weeks_for_child_periods(child, start_from=None):
     """Billable parent weeks across every authorization on this child."""
     from .models import PortalAgencyContractWeek
@@ -1237,7 +1286,7 @@ def _parent_weeks_for_child_periods(child, start_from=None):
         if start_from and not week.parent_posted and span and span[1] < start_from:
             continue
         weeks.append(week)
-    return weeks, calendar
+    return _dedupe_overlapping_parent_weeks(weeks, calendar), calendar
 
 
 def _period_dates(weeks, calendar=None):
@@ -1432,6 +1481,37 @@ def parent_period_for_weekly_thursday_post(profile, plan, post_date):
         if week_monday >= target_monday:
             return _period_from_remaining_weeks(remaining, calendar, cadence=plan)
     return None
+
+
+def parent_period_for_monthly_from_date_child(child, plan, charge_date):
+    """Monthly copay for the month this charge date is scheduled to bill.
+
+    A November 30 charge bills December. Older unposted months are returned
+    separately so staff can review them instead of substituting them silently.
+    """
+    intended = billing_month_date_for_charge(charge_date)
+    older = []
+    intended_period = None
+    calendar = get_program_calendar()
+    if not intended:
+        return None, older
+    for period in parent_charge_periods_for_child(child, plan):
+        remaining = [week for week in period["weeks"] if not week.parent_posted]
+        if not remaining:
+            continue
+        month_date = period.get("month_date")
+        if month_date is None:
+            continue
+        rebuilt = (
+            period
+            if remaining == period["weeks"]
+            else _period_from_remaining_weeks(remaining, calendar, cadence=plan)
+        )
+        if month_date < intended:
+            older.append(rebuilt)
+        elif month_date == intended and intended_period is None:
+            intended_period = rebuilt
+    return intended_period, older
 
 
 def parent_period_for_weekly_thursday_post_child(child, plan, post_date):

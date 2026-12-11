@@ -62,7 +62,7 @@
     <div class="portal-panel card">
       <h2>Proposed corrections</h2>
       {% if preview.rows %}
-      <p class="form-note">{{ preview.eligible_count }} correction(s) ready. {{ preview.count }} row(s) shown{% if preview.truncated %} (limit reached){% endif %}.</p>
+      <p class="form-note">{{ preview.eligible_count }} correction(s) ready. {{ preview.count }} row(s) shown{% if preview.truncated %} (limit reached){% endif %}. Rows marked Review need a person to decide; they are not applied automatically.</p>
       <form method="post" action="{% if portal_live %}{% url 'portal_admin_charge_descriptions_apply' %}{% else %}#{% endif %}">
         {% if portal_live %}{% csrf_token %}{% endif %}
         <input type="hidden" name="unit" value="{{ desc_filter.unit }}">
@@ -94,6 +94,8 @@
                   {% if row.eligible %}
                   <input type="checkbox" name="entry_id" value="{{ row.id }}" class="desc-entry" checked>
                   <input type="hidden" name="token_{{ row.id }}" value="{{ row.token }}">
+                  {% elif row.review %}
+                  Review
                   {% endif %}
                 </td>
                 <td>{{ row.id }}</td>

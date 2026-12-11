@@ -158,6 +158,28 @@ class LedgerDescriptionCorrectionTests(TestCase):
             ).exists()
         )
 
+    def test_partial_month_is_review_not_eligible(self):
+        from portal.ledger_description_corrections import classify_description_correction
+
+        entry = self._charge(
+            date=date(2026, 11, 30),
+            description="CC WK 10, CC WK 11 - Monthly Charge",
+        )
+        proposed, error = proposed_auto_charge_description(entry)
+        classified = classify_description_correction(entry, proposed, error)
+        self.assertFalse(classified["eligible"])
+        self.assertTrue(classified["review"])
+
+    def test_proposed_must_match_token(self):
+        entry = self._charge(description="CC WK 99 - Weekly Charge")
+        preview = preview_description_corrections(date_from=date(2026, 10, 1), date_to=date(2026, 10, 31))
+        self.assertEqual(preview["eligible_count"], 1)
+        tampered = fingerprint_for(entry, proposed="not the calendar text")
+        result = apply_description_corrections([tampered], request=None)
+        self.assertEqual(result["applied"], [])
+        entry.refresh_from_db()
+        self.assertEqual(entry.description, "CC WK 99 - Weekly Charge")
+
     def test_stale_fingerprint_is_not_overwritten(self):
         entry = self._charge(description="CC WK 99 - Weekly Charge")
         token = fingerprint_for(entry)
