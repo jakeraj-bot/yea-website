@@ -142,6 +142,42 @@ def ledger_paid_totals(entry):
     return applied + fee, fee, applied
 
 
+def _matching_payment_for_ledger(entry, payments):
+    if not payments:
+        return None
+    receipt = (entry.reference_number or "").strip()
+    if receipt:
+        for payment in payments:
+            if (payment.receipt_no or "").strip() == receipt:
+                return payment
+    paid_on = entry.date
+    tuition = abs(entry.amount or Decimal("0"))
+    for payment in payments:
+        if (payment.amount or Decimal("0")) != tuition:
+            continue
+        payment_date = None
+        if payment.paid_at:
+            payment_date = timezone.localtime(payment.paid_at).date()
+        if payment_date == paid_on:
+            return payment
+    return None
+
+
+def display_ledger_paid_totals(entry, payments=None):
+    """Fee display from stored payment totals. Never writes PortalPayment or ledger rows."""
+    applied = abs(entry.amount or Decimal("0"))
+    fee = entry.fee_amount or Decimal("0")
+    if fee > 0:
+        return applied + fee, fee, applied
+    payment = _matching_payment_for_ledger(entry, payments)
+    if payment is None:
+        return applied, Decimal("0"), applied
+    tuition, computed_fee, _charged = payment_charged_totals(payment)
+    if computed_fee > 0:
+        return tuition + computed_fee, computed_fee, tuition
+    return applied, Decimal("0"), applied
+
+
 def sync_ledger_fee_from_payment(payment):
     """Write the stored Stripe fee onto matching Online payment ledger rows."""
     from .models import PortalLedgerEntry

@@ -92,6 +92,12 @@ class PortalChild(models.Model):
     charge_weekday = models.PositiveSmallIntegerField(null=True, blank=True)
     charge_month_day = models.PositiveSmallIntegerField(null=True, blank=True)
     is_drop_off = models.BooleanField(default=False)
+    withdrawn_on = models.DateField(null=True, blank=True)
+    withdrawal_reason = models.CharField(max_length=64, blank=True)
+    billing_cleared = models.BooleanField(
+        default=False,
+        help_text="True after withdrawal removes recurring plans so sync cannot recreate them.",
+    )
 
     class Meta:
         ordering = ["name"]
@@ -122,6 +128,12 @@ class PortalChildBillingPlan(models.Model):
     charge_month_day = models.PositiveSmallIntegerField(null=True, blank=True)
     billing_kind = models.CharField(max_length=32, blank=True)
     sort_order = models.PositiveSmallIntegerField(default=1)
+    program_key = models.CharField(
+        max_length=32,
+        blank=True,
+        db_index=True,
+        help_text="Enrollment program this plan bills: after_school, before_care, summer_camp, drop_off.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -130,6 +142,64 @@ class PortalChildBillingPlan(models.Model):
     def __str__(self):
         label = self.description or self.billing_plan or "Plan"
         return f"{self.child.name} · {label}"
+
+
+class PortalBillingPlanArchive(models.Model):
+    """Snapshot of a recurring plan removed during withdrawal. Ledger rows stay."""
+
+    child = models.ForeignKey(PortalChild, on_delete=models.CASCADE, related_name="billing_plan_archives")
+    family = models.ForeignKey(PortalFamily, on_delete=models.CASCADE, related_name="billing_plan_archives")
+    program_key = models.CharField(max_length=32, blank=True)
+    source_plan_id = models.PositiveIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=120, blank=True)
+    effective_date = models.DateField(null=True, blank=True)
+    snapshot = models.JSONField(default=dict, blank=True)
+    archived_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-archived_at"]
+
+    def __str__(self):
+        return f"{self.child.name} · archived {self.program_key or 'plan'}"
+
+
+class PortalBillingSchedulerLock(models.Model):
+    """Singleton row so gunicorn workers do not run overlapping billing jobs."""
+
+    holder = models.CharField(max_length=64, blank=True)
+    acquired_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return self.holder or "idle"
+
+
+class PortalBillingRun(models.Model):
+    TRIGGER_SCHEDULER = "scheduler"
+    TRIGGER_COMMAND = "command"
+    TRIGGER_ADMIN = "admin"
+    STATUS_STARTED = "started"
+    STATUS_SUCCESS = "success"
+    STATUS_FAILED = "failed"
+    STATUS_SKIPPED_LOCK = "skipped_lock"
+
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    trigger = models.CharField(max_length=32, default=TRIGGER_COMMAND)
+    status = models.CharField(max_length=32, default=STATUS_STARTED)
+    dry_run = models.BooleanField(default=False)
+    posted_count = models.PositiveIntegerField(default=0)
+    skipped_count = models.PositiveIntegerField(default=0)
+    error_count = models.PositiveIntegerField(default=0)
+    summary = models.JSONField(default=list, blank=True)
+    error_text = models.TextField(blank=True)
+    lock_token = models.CharField(max_length=64, blank=True)
+
+    class Meta:
+        ordering = ["-started_at"]
+
+    def __str__(self):
+        return f"{self.trigger} · {self.status} · {self.started_at}"
 
 
 class AttendanceRecord(models.Model):

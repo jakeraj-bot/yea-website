@@ -271,15 +271,14 @@ def get_billing_live(family):
         demo = FAMILIES_BILLING.get(family.slug, {})
     ledger_qs = PortalLedgerEntry.objects.filter(family=family)
     if ledger_qs.exists():
-        from .processing_fees import backfill_stripe_fee_totals, ledger_paid_totals
+        from .processing_fees import display_ledger_paid_totals
 
         payments = list(family.payments.all())
-        backfill_stripe_fee_totals(payments)
         from .payment_refs import attach_ledger_reference, method_label_for_reference
 
         ledger = []
         for entry in ledger_qs:
-            paid, fee, applied = ledger_paid_totals(entry)
+            paid, fee, applied = display_ledger_paid_totals(entry, payments)
             if entry.entry_type in ("payment", "discount"):
                 amount = f"{paid:.2f}" if entry.entry_type == "payment" else f"{applied:.2f}"
             else:
