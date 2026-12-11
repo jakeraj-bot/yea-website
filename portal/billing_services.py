@@ -30,11 +30,11 @@ STAFF_PAYMENT_METHOD_LABELS = {
 EDITABLE_LEDGER_TYPES = ("charge", "payment", "membership", "credit", "discount")
 
 
-def agency_profile_for(child, on_date=None):
-    """Return the 4Cs contract covering on_date (today by default).
+def agency_profile_covering(child, on_date=None):
+    """Return the 4Cs contract whose dates include on_date.
 
-    A child can have more than one contract when 4Cs issues a new one mid-year.
-    Prefer the contract whose start/end includes on_date; otherwise the latest start.
+    Expired and future-dated authorizations are not a fallback. Use this for
+    displayed copay, plan sync, and posting the service week being billed.
     """
     if not child or not getattr(child, "pk", None):
         return None
@@ -50,16 +50,41 @@ def agency_profile_for(child, on_date=None):
             covering.append(profile)
     if covering:
         return max(covering, key=lambda row: (row.auth_start or date.min, row.pk))
+    return None
+
+
+def agency_profile_for(child, on_date=None):
+    """Return the 4Cs contract covering on_date, else the latest start.
+
+    Staff forms still need a profile when the last contract has ended so they
+    can edit weeks. Billing amounts and posting use agency_profile_covering.
+    """
+    covering = agency_profile_covering(child, on_date=on_date)
+    if covering is not None:
+        return covering
+    if not child or not getattr(child, "pk", None):
+        return None
+    profiles = list(child.agency_profiles.all())
+    if not profiles:
+        return None
     return max(profiles, key=lambda row: (row.auth_start or date.min, row.pk))
 
 
-def child_uses_4cs_copay_plan(child):
-    profile = agency_profile_for(child)
-    if not profile:
+def child_has_4cs_authorization(child):
+    """True when this child is billed as 4Cs, even if no contract covers today."""
+    if not child:
         return False
-    billing_type = (child.family.billing_type or "").lower()
+    billing_type = (getattr(child.family, "billing_type", "") or "").lower()
     plan = (child.billing_plan or "").lower()
-    return "4cs" in billing_type or "copay" in plan or "4cs" in plan
+    if "4cs" in billing_type or "copay" in plan or "4cs" in plan:
+        return True
+    if getattr(child, "pk", None):
+        return child.agency_profiles.exists()
+    return False
+
+
+def child_uses_4cs_copay_plan(child):
+    return child_has_4cs_authorization(child)
 
 
 def billing_kind_from_type(billing_type):
@@ -74,8 +99,6 @@ def billing_kind_from_type(billing_type):
 
 
 def plan_uses_4cs_copay(child, plan=None):
-    if not agency_profile_for(child):
-        return False
     if plan is not None:
         kind = (plan.billing_kind or "").lower()
         cadence = (plan.billing_plan or "").lower()
@@ -85,7 +108,95 @@ def plan_uses_4cs_copay(child, plan=None):
             return False
         if getattr(plan, "sort_order", 1) != 1:
             return False
-    return child_uses_4cs_copay_plan(child)
+    return child_has_4cs_authorization(child)
+
+
+def _money_text(value):
+    if value is None:
+        return ""
+    return f"{Decimal(value):.2f}"
+
+
+def effective_plan_amount(child, plan=None, on_date=None):
+    """Amount shown on a recurring plan.
+
+    4Cs copay plans use the authorization that covers on_date (today by
+    default), including a $0 copay. Future and expired contracts are ignored.
+    Private extra plans keep their stored amount.
+    """
+    if plan_uses_4cs_copay(child, plan):
+        profile = agency_profile_covering(child, on_date=on_date)
+        if profile is None:
+            return None
+        from .agency_weeks import cadence_key, typical_parent_period_amount
+
+        cadence = (plan.billing_plan if plan is not None else child.billing_plan) or "Weekly"
+        if cadence_key(cadence) == "weekly" and profile.weekly_copay is not None:
+            return profile.weekly_copay
+        return typical_parent_period_amount(profile, cadence)
+    if plan is not None:
+        return plan.billing_amount
+    return getattr(child, "billing_amount", None)
+
+
+def sync_4cs_billing_plans_from_authorization(child, on_date=None):
+    """Copy the currently covering 4Cs copay onto matching recurring plans.
+
+    Does not create plans, does not post charges, and leaves private extra
+    plans (for example beforecare) unchanged.
+    """
+    if not child or not getattr(child, "pk", None):
+        return []
+    if getattr(child, "billing_cleared", False):
+        return []
+    profile = agency_profile_covering(child, on_date=on_date)
+    if profile is None:
+        return []
+    from .agency_weeks import cadence_key, typical_parent_period_amount
+
+    updated = []
+    plans = list(child.billing_plans.all())
+    child_fields = []
+    for plan in plans:
+        if not plan_uses_4cs_copay(child, plan):
+            continue
+        cadence = plan.billing_plan or "Weekly"
+        if cadence_key(cadence) == "weekly" and profile.weekly_copay is not None:
+            amount = profile.weekly_copay
+        else:
+            amount = typical_parent_period_amount(profile, cadence)
+        fields = []
+        if plan.billing_amount != amount:
+            plan.billing_amount = amount
+            fields.append("billing_amount")
+        if profile.weekly_copay is not None and plan.weekly_rate != profile.weekly_copay:
+            plan.weekly_rate = profile.weekly_copay
+            fields.append("weekly_rate")
+        if fields:
+            plan.save(update_fields=fields)
+        updated.append(plan)
+        if getattr(plan, "sort_order", 1) == 1:
+            if child.billing_amount != amount:
+                child.billing_amount = amount
+                child_fields.append("billing_amount")
+            if profile.weekly_copay is not None and child.weekly_rate != profile.weekly_copay:
+                child.weekly_rate = profile.weekly_copay
+                child_fields.append("weekly_rate")
+    if not plans and child_has_saved_plan(child) and plan_uses_4cs_copay(child):
+        cadence = child.billing_plan or "Weekly"
+        if cadence_key(cadence) == "weekly" and profile.weekly_copay is not None:
+            amount = profile.weekly_copay
+        else:
+            amount = typical_parent_period_amount(profile, cadence)
+        if child.billing_amount != amount:
+            child.billing_amount = amount
+            child_fields.append("billing_amount")
+        if profile.weekly_copay is not None and child.weekly_rate != profile.weekly_copay:
+            child.weekly_rate = profile.weekly_copay
+            child_fields.append("weekly_rate")
+    if child_fields:
+        child.save(update_fields=list(dict.fromkeys(child_fields)))
+    return updated
 
 
 def primary_billing_plan(child):
@@ -375,18 +486,23 @@ def serialize_billing_plan(plan, child=None):
         billing_type = child.family.billing_type or "Private pay"
     from .agency_weeks import cadence_key, weekly_rate_for_plan
 
-    weekly = weekly_rate_for_plan(plan)
+    amount = effective_plan_amount(child, plan)
+    if plan_uses_4cs_copay(child, plan):
+        profile = agency_profile_covering(child)
+        weekly = profile.weekly_copay if profile is not None else None
+    else:
+        weekly = weekly_rate_for_plan(plan)
     assignment = active_scholarship_for_plan(child, plan)
     schedule = []
-    if cadence_key(plan.billing_plan) == "monthly" and weekly:
+    if cadence_key(plan.billing_plan) == "monthly" and weekly is not None:
         schedule = monthly_schedule_rows(weekly, scholarship=assignment)
     row = {
         "id": plan.pk,
         "description": plan.description or "",
         "plan": plan.billing_plan or "Weekly",
-        "amount": f"{plan.billing_amount:.2f}" if plan.billing_amount is not None else "",
-        "amount_display": f"{plan.billing_amount:.2f}" if plan.billing_amount is not None else "—",
-        "weekly_rate": f"{weekly:.2f}" if weekly else "",
+        "amount": _money_text(amount),
+        "amount_display": _money_text(amount) or "—",
+        "weekly_rate": _money_text(weekly),
         "monthly_schedule": schedule,
         "auto_charge": plan.auto_charge,
         "next_charge_date": plan.next_charge_date.isoformat() if plan.next_charge_date else "",
@@ -408,16 +524,15 @@ def serialize_billing_plan(plan, child=None):
 
 def serialize_child_primary_plan(child, extra=None):
     extra = extra or {}
+    shown = extra.get("amount")
+    if shown in (None, "", "—"):
+        shown = _money_text(effective_plan_amount(child))
     row = {
         "id": extra.get("id", ""),
         "description": extra.get("description", ""),
         "plan": extra.get("plan") or child.billing_plan or "Weekly",
-        "amount": extra.get("amount") if extra.get("amount") not in (None, "—") else (
-            f"{child.billing_amount:.2f}" if child.billing_amount is not None else ""
-        ),
-        "amount_display": extra.get("amount") or (
-            f"{child.billing_amount:.2f}" if child.billing_amount is not None else "—"
-        ),
+        "amount": shown if shown not in (None, "—") else "",
+        "amount_display": shown or "—",
         "auto_charge": extra.get("auto_charge", child.auto_charge),
         "next_charge_date": extra.get("next_charge_date")
         or (child.next_charge_date.isoformat() if child.next_charge_date else ""),
@@ -1890,12 +2005,13 @@ def update_child_billing_plan(
     return child, posted
 
 
-def _next_4cs_charge_date(plan, today, profile, scheduled=None):
+def _next_4cs_charge_date(plan, today, profile, scheduled=None, child=None):
     from .agency_weeks import (
         cadence_key,
         next_biweekly_charge_date,
         next_thursday_after,
         next_unposted_parent_period,
+        next_unposted_parent_period_child,
     )
 
     key = cadence_key(plan)
@@ -1903,8 +2019,39 @@ def _next_4cs_charge_date(plan, today, profile, scheduled=None):
         return next_thursday_after(today)
     if key == "biweekly":
         return next_biweekly_charge_date(scheduled or today)
-    nxt = next_unposted_parent_period(profile, plan)
+    if child is not None:
+        nxt = next_unposted_parent_period_child(child, plan)
+    elif profile is not None:
+        nxt = next_unposted_parent_period(profile, plan)
+    else:
+        nxt = None
     return nxt["start"] if nxt else None
+
+
+def _4cs_period_for_plan(child, target, scheduled):
+    """Parent copay period for the service week being billed, not merely the post date."""
+    from .agency_weeks import (
+        cadence_key,
+        most_recent_thursday,
+        next_unposted_parent_period_child,
+        parent_period_for_biweekly_from_date_child,
+        parent_period_for_weekly_thursday_post_child,
+        week_monday_covered_by_thursday,
+    )
+
+    key = cadence_key(target.billing_plan)
+    if key == "weekly":
+        service_date = week_monday_covered_by_thursday(most_recent_thursday(scheduled))
+        period = parent_period_for_weekly_thursday_post_child(child, target.billing_plan, scheduled)
+        profile = agency_profile_covering(child, on_date=service_date)
+        return period, profile
+    if key == "biweekly":
+        period = parent_period_for_biweekly_from_date_child(child, target.billing_plan, scheduled)
+        service_date = period["start"] if period else scheduled
+        return period, agency_profile_covering(child, on_date=service_date)
+    period = next_unposted_parent_period_child(child, target.billing_plan)
+    service_date = period["start"] if period else scheduled
+    return period, agency_profile_covering(child, on_date=service_date)
 
 
 def _post_4cs_copay_period(locked, today, plan=None):
@@ -1915,35 +2062,20 @@ def _post_4cs_copay_period(locked, today, plan=None):
     this runs. Weekly 4Cs copay still covers the school week after the most
     recent Thursday relative to that post date (Thursday posts next week).
     """
-    from .agency_weeks import (
-        cadence_key,
-        mark_parent_period_posted,
-        next_unposted_parent_period,
-        parent_period_for_biweekly_from_date,
-        parent_period_for_weekly_thursday_post,
-    )
+    from .agency_weeks import cadence_key, mark_parent_period_posted
 
     if not child_can_receive_recurring_charges(locked):
         return False
     target = plan or locked
-    key = cadence_key(target.billing_plan)
     scheduled = target.next_charge_date or today
-    profile = agency_profile_for(locked, on_date=scheduled)
-    if not profile:
-        return False
-    if key == "weekly":
-        period = parent_period_for_weekly_thursday_post(profile, target.billing_plan, scheduled)
-    elif key == "biweekly":
-        period = parent_period_for_biweekly_from_date(profile, target.billing_plan, scheduled)
-    else:
-        period = next_unposted_parent_period(profile, target.billing_plan)
+    period, profile = _4cs_period_for_plan(locked, target, scheduled)
     if not period:
         target.next_charge_date = None
         return False
     charge_date = scheduled
     if target.last_auto_charge_date == charge_date:
         target.next_charge_date = _next_4cs_charge_date(
-            target.billing_plan, today, profile, scheduled=scheduled
+            target.billing_plan, today, profile, scheduled=scheduled, child=locked
         )
         return False
     amount = period["amount"]
@@ -1976,7 +2108,7 @@ def _post_4cs_copay_period(locked, today, plan=None):
     mark_parent_period_posted(period["weeks"], charge_date)
     target.last_auto_charge_date = charge_date
     target.next_charge_date = _next_4cs_charge_date(
-        target.billing_plan, today, profile, scheduled=scheduled
+        target.billing_plan, today, profile, scheduled=scheduled, child=locked
     )
     return amount > 0
 
@@ -2098,7 +2230,7 @@ def _post_regular_plan_charge(child, target, today):
     return True
 
 
-def _run_due_extra_plan(plan, today):
+def _run_due_extra_plan(plan, today, max_periods=8):
     child = plan.child
     if not child_can_receive_recurring_charges(child) or not plan_program_is_billable(plan):
         return False
@@ -2107,7 +2239,7 @@ def _run_due_extra_plan(plan, today):
         return False
     did_post = False
     periods = 0
-    while plan.next_charge_date and plan.next_charge_date <= today and periods < 8:
+    while plan.next_charge_date and plan.next_charge_date <= today and periods < max_periods:
         if uses_4cs:
             if _post_4cs_copay_period(child, today, plan=plan):
                 did_post = True
@@ -2272,16 +2404,11 @@ def _preview_regular_plan_charge(child, target, today):
 
 
 def _preview_4cs_plan_charge(child, target, today):
-    from .agency_weeks import (
-        cadence_key,
-        next_unposted_parent_period,
-        parent_period_for_biweekly_from_date,
-        parent_period_for_weekly_thursday_post,
-    )
+    from .agency_weeks import cadence_key
     from .billing_programs import infer_program_key, program_label
 
     scheduled = target.next_charge_date or today
-    profile = agency_profile_for(child, on_date=scheduled)
+    period, profile = _4cs_period_for_plan(child, target, scheduled)
     program = program_label(
         infer_program_key(getattr(target, "description", ""), program_key=getattr(target, "program_key", ""))
     ) or _plan_program_label(target)
@@ -2292,17 +2419,13 @@ def _preview_4cs_plan_charge(child, target, today):
         "plan": target.billing_plan,
         "cadence": cadence_key(target.billing_plan) or target.billing_plan,
     }
-    if not profile:
-        return _charge_result_row(**base, status="skipped", reason="No 4Cs contract covers this date.")
-    key = cadence_key(target.billing_plan)
-    if key == "weekly":
-        period = parent_period_for_weekly_thursday_post(profile, target.billing_plan, scheduled)
-    elif key == "biweekly":
-        period = parent_period_for_biweekly_from_date(profile, target.billing_plan, scheduled)
-    else:
-        period = next_unposted_parent_period(profile, target.billing_plan)
     if not period:
-        return _charge_result_row(**base, status="skipped", reason="No unposted 4Cs parent period.")
+        reason = (
+            "No 4Cs contract covers this service week."
+            if profile is None
+            else "No unposted 4Cs parent period."
+        )
+        return _charge_result_row(**base, status="skipped", reason=reason)
     if target.last_auto_charge_date == scheduled:
         return _charge_result_row(
             **base,
@@ -2322,11 +2445,10 @@ def _preview_4cs_plan_charge(child, target, today):
     )
 
 
-def preview_due_plan_charges(today=None, child=None):
+def preview_due_plan_charges(today=None, child=None, source="command"):
     """Structured dry-run of primary and extra plans. Does not write."""
-    from django.db.models import Q
-
     today = today or timezone.localdate()
+    _max_periods, stale_days = _scheduler_limits(source)
     items = []
     for due_child in due_plan_charge_children(today=today, child=child):
         primary = primary_billing_plan(due_child)
@@ -2338,6 +2460,16 @@ def preview_due_plan_charges(today=None, child=None):
                     plan=due_child.billing_plan,
                     status="skipped",
                     reason="Program is inactive or not billable.",
+                )
+            )
+            continue
+        if _due_date_is_stale(due_child.next_charge_date, today, stale_days):
+            items.append(
+                _stale_due_row(
+                    family=due_child.family.name,
+                    child=due_child.name,
+                    plan=due_child.billing_plan,
+                    program=_plan_program_label(primary or due_child),
                 )
             )
             continue
@@ -2368,6 +2500,16 @@ def preview_due_plan_charges(today=None, child=None):
                     plan=extra_plan.billing_plan,
                     status="skipped",
                     reason="Program is inactive or not billable.",
+                )
+            )
+            continue
+        if _due_date_is_stale(extra_plan.next_charge_date, today, stale_days):
+            items.append(
+                _stale_due_row(
+                    family=extra_plan.child.family.name,
+                    child=extra_plan.child.name,
+                    plan=extra_plan.billing_plan,
+                    program=_plan_program_label(extra_plan),
                 )
             )
             continue
@@ -2439,21 +2581,55 @@ def _due_extra_plans(today=None, child=None):
     return list(extra)
 
 
-def run_due_plan_charges(today=None, child=None, plan=None):
+SCHEDULER_STALE_DAYS = 8
+SCHEDULER_MAX_PERIODS = 1
+ADMIN_MAX_PERIODS = 8
+
+
+def _scheduler_limits(source):
+    if source == "scheduler":
+        return SCHEDULER_MAX_PERIODS, SCHEDULER_STALE_DAYS
+    return ADMIN_MAX_PERIODS, None
+
+
+def _due_date_is_stale(next_charge_date, today, stale_days):
+    if not next_charge_date or stale_days is None:
+        return False
+    return next_charge_date < today - timedelta(days=stale_days)
+
+
+def _stale_due_row(family="", child="", plan="", program=""):
+    return _charge_result_row(
+        family=family,
+        child=child,
+        program=program,
+        plan=plan,
+        status="skipped",
+        reason=(
+            "Next charge date is more than 8 days overdue. Review this plan on "
+            "Member billing, then use Post due charges or the management command."
+        ),
+    )
+
+
+def run_due_plan_charges(today=None, child=None, plan=None, source="command"):
     """Post due child plan charges and advance each next charge date.
 
     Call this from the scheduled management command, plan-save, or the
     Member billing POST. GET/page-load paths must not invoke it.
     """
-    return run_due_plan_charges_detailed(today=today, child=child, plan=plan)["posted_children"]
+    return run_due_plan_charges_detailed(
+        today=today, child=child, plan=plan, source=source
+    )["posted_children"]
 
 
-def run_due_plan_charges_detailed(today=None, child=None, plan=None):
+def run_due_plan_charges_detailed(today=None, child=None, plan=None, source="command"):
     today = today or timezone.localdate()
     posted = []
     items = []
     only_child = child
     only_plan = plan
+    max_periods, stale_days = _scheduler_limits(source)
 
     def _record_error(target_child, target_plan, exc):
         items.append(
@@ -2502,6 +2678,15 @@ def run_due_plan_charges_detailed(today=None, child=None, plan=None):
                             reason="Program is inactive or not billable.",
                         )
                     )
+                elif _due_date_is_stale(locked_plan.next_charge_date, today, stale_days):
+                    items.append(
+                        _stale_due_row(
+                            family=locked_plan.child.family.name,
+                            child=locked_plan.child.name,
+                            plan=locked_plan.billing_plan,
+                            program=_plan_program_label(locked_plan),
+                        )
+                    )
                 else:
                     uses_4cs = plan_uses_4cs_copay(locked_plan.child, locked_plan)
                     preview = (
@@ -2509,7 +2694,7 @@ def run_due_plan_charges_detailed(today=None, child=None, plan=None):
                         if uses_4cs
                         else _preview_regular_plan_charge(locked_plan.child, locked_plan, today)
                     )
-                    if _run_due_extra_plan(locked_plan, today):
+                    if _run_due_extra_plan(locked_plan, today, max_periods=max_periods):
                         posted.append(locked_plan.child)
                         preview["status"] = "posted"
                         items.append(preview)
@@ -2554,6 +2739,16 @@ def run_due_plan_charges_detailed(today=None, child=None, plan=None):
                         )
                     )
                     continue
+                if _due_date_is_stale(locked.next_charge_date, today, stale_days):
+                    items.append(
+                        _stale_due_row(
+                            family=locked.family.name,
+                            child=locked.name,
+                            plan=locked.billing_plan,
+                            program=_plan_program_label(primary or locked),
+                        )
+                    )
+                    continue
                 uses_4cs = child_uses_4cs_copay_plan(locked)
                 if not uses_4cs and not locked.billing_amount:
                     items.append(
@@ -2576,7 +2771,7 @@ def run_due_plan_charges_detailed(today=None, child=None, plan=None):
                 while (
                     locked.next_charge_date
                     and locked.next_charge_date <= today
-                    and periods < 8
+                    and periods < max_periods
                 ):
                     if uses_4cs:
                         did_post = _post_4cs_copay_period(locked, today)
@@ -2654,13 +2849,23 @@ def run_due_plan_charges_detailed(today=None, child=None, plan=None):
                         )
                     )
                     continue
+                if _due_date_is_stale(locked_plan.next_charge_date, today, stale_days):
+                    items.append(
+                        _stale_due_row(
+                            family=locked_plan.child.family.name,
+                            child=locked_plan.child.name,
+                            plan=locked_plan.billing_plan,
+                            program=_plan_program_label(locked_plan),
+                        )
+                    )
+                    continue
                 uses_4cs = plan_uses_4cs_copay(locked_plan.child, locked_plan)
                 preview = (
                     _preview_4cs_plan_charge(locked_plan.child, locked_plan, today)
                     if uses_4cs
                     else _preview_regular_plan_charge(locked_plan.child, locked_plan, today)
                 )
-                if _run_due_extra_plan(locked_plan, today):
+                if _run_due_extra_plan(locked_plan, today, max_periods=max_periods):
                     posted.append(locked_plan.child)
                     preview["status"] = "posted"
                     items.append(preview)
@@ -2712,7 +2917,7 @@ def get_scheduled_plan_charges(limit=50):
                 child,
                 child.billing_plan,
                 plan_repeat_label(child),
-                child.billing_amount,
+                effective_plan_amount(child, primary),
                 child.next_charge_date,
                 primary.description if primary else "",
             )
@@ -2736,7 +2941,7 @@ def get_scheduled_plan_charges(limit=50):
                 plan.child,
                 plan.billing_plan,
                 plan_repeat_label(plan),
-                plan.billing_amount,
+                effective_plan_amount(plan.child, plan),
                 plan.next_charge_date,
                 plan.description,
             )

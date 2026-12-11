@@ -262,8 +262,8 @@ SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 DROPIN_SIGNUP_RATE_LIMIT = int(os.environ.get("DROPIN_SIGNUP_RATE_LIMIT", "3"))
 DROPIN_SIGNUP_RATE_WINDOW_SECONDS = int(os.environ.get("DROPIN_SIGNUP_RATE_WINDOW_SECONDS", "3600"))
-# In-process recurring billing on the existing web dyno. Default on when DEBUG is
-# False (Render). Set PORTAL_BILLING_SCHEDULER=0 to disable without adding a Cron Job.
+# In-process recurring billing on the existing web dyno. Default off until
+# PORTAL_BILLING_SCHEDULER=1 after a read-only billing preview. Do not add a Cron Job.
 PORTAL_BILLING_SCHEDULER = os.environ.get("PORTAL_BILLING_SCHEDULER", "")
 PORTAL_BILLING_SCHEDULER_INTERVAL = os.environ.get("PORTAL_BILLING_SCHEDULER_INTERVAL", "")
 PORTAL_PASSWORD_RESET_RATE_LIMIT = int(os.environ.get("PORTAL_PASSWORD_RESET_RATE_LIMIT", "5"))

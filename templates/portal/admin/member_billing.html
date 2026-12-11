@@ -11,6 +11,16 @@
     <div class="portal-toolbar">
       <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='billing-settings' %}">Member accounts</a>
       <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='billing-permissions' %}">Billing permissions</a>
+      <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='charge-descriptions' %}">Charge descriptions</a>
+    </div>
+
+    <div class="portal-panel card">
+      <h2>Automatic scheduler</h2>
+      {% if scheduler_enabled %}
+      <p class="form-note">Unattended posting is ON. The existing Render web process posts due weekly, biweekly, and monthly plans on a timer — no extra Cron Job. Plans whose next charge date is more than 8 days overdue are skipped until you use Post due charges or <code>python manage.py run_scheduled_plan_charges</code>. Opening this page does not post charges.</p>
+      {% else %}
+      <p class="form-note">Unattended posting is OFF. After deploy: run migrations, then <code>python manage.py run_scheduled_plan_charges --dry-run</code>. Review overdue plans below. Use Post due charges only after that review. Set <code>PORTAL_BILLING_SCHEDULER=1</code> on the existing Render web service to enable unattended posting. Do not add a paid Cron Job.</p>
+      {% endif %}
     </div>
 
     <div class="portal-panel card portal-program-form">

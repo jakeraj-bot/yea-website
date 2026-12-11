@@ -1,0 +1,133 @@
+{% extends "portal/base.html" %}
+{% block portal_content %}
+<section class="page-hero portal-hero portal-hero-compact">
+  <div class="container">
+    <h1>Charge descriptions</h1>
+  </div>
+</section>
+<section class="page-content">
+  <div class="container">
+    <div class="portal-toolbar">
+      <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='member-billing' %}">Member billing</a>
+      <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='program-calendar' %}">Program calendar</a>
+    </div>
+
+    <div class="portal-panel card portal-program-form">
+      <h2>Preview automatic tuition and copay descriptions</h2>
+      <p class="form-note">Administrator only. Proposed wording uses the posting date and the configured program calendar. Existing week numbers in the old description are not trusted. Applying a correction changes the description only — amounts, balances, dates, payments, and 4Cs week flags stay the same. Do not run this against production until it has been reviewed.</p>
+      <form class="portal-form-grid" method="get" action="{% url 'portal_admin_page' page='charge-descriptions' %}">
+        <div class="form-group">
+          <label for="desc-unit">School</label>
+          <select id="desc-unit" name="unit" class="portal-select">
+            <option value="">All schools</option>
+            {% for unit in units %}
+            <option value="{{ unit.slug }}"{% if desc_filter.unit == unit.slug %} selected{% endif %}>{{ unit.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="desc-from">Posted from</label>
+          <input id="desc-from" name="date_from" type="date" class="portal-input" value="{{ desc_filter.date_from }}">
+        </div>
+        <div class="form-group">
+          <label for="desc-to">Posted through</label>
+          <input id="desc-to" name="date_to" type="date" class="portal-input" value="{{ desc_filter.date_to }}">
+        </div>
+        <div class="form-group">
+          <label for="desc-cadence">Billing frequency</label>
+          <select id="desc-cadence" name="cadence" class="portal-select">
+            <option value="">All</option>
+            <option value="weekly"{% if desc_filter.cadence == 'weekly' %} selected{% endif %}>Weekly</option>
+            <option value="biweekly"{% if desc_filter.cadence == 'biweekly' %} selected{% endif %}>Bi-weekly</option>
+            <option value="monthly"{% if desc_filter.cadence == 'monthly' %} selected{% endif %}>Monthly</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="desc-program">Program</label>
+          <select id="desc-program" name="program" class="portal-select">
+            <option value="">All programs</option>
+            {% for key, label in programs %}
+            <option value="{{ key }}"{% if desc_filter.program == key %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="portal-form-actions portal-form-full">
+          <input type="hidden" name="preview" value="1">
+          <button type="submit" class="btn btn-secondary">Preview corrections</button>
+        </div>
+      </form>
+    </div>
+
+    {% if show_preview %}
+    <div class="portal-panel card">
+      <h2>Proposed corrections</h2>
+      {% if preview.rows %}
+      <p class="form-note">{{ preview.eligible_count }} correction(s) ready. {{ preview.count }} row(s) shown{% if preview.truncated %} (limit reached){% endif %}.</p>
+      <form method="post" action="{% if portal_live %}{% url 'portal_admin_charge_descriptions_apply' %}{% else %}#{% endif %}">
+        {% if portal_live %}{% csrf_token %}{% endif %}
+        <input type="hidden" name="unit" value="{{ desc_filter.unit }}">
+        <input type="hidden" name="date_from" value="{{ desc_filter.date_from }}">
+        <input type="hidden" name="date_to" value="{{ desc_filter.date_to }}">
+        <input type="hidden" name="cadence" value="{{ desc_filter.cadence }}">
+        <input type="hidden" name="program" value="{{ desc_filter.program }}">
+        <p>
+          <label><input type="checkbox" id="desc-select-all" checked> Select all eligible</label>
+        </p>
+        <div class="portal-table-wrap">
+          <table class="portal-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th>ID</th>
+                <th>Posted</th>
+                <th>Member</th>
+                <th>Existing</th>
+                <th>Proposed</th>
+                <th>Amount</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in preview.rows %}
+              <tr>
+                <td>
+                  {% if row.eligible %}
+                  <input type="checkbox" name="entry_id" value="{{ row.id }}" class="desc-entry" checked>
+                  <input type="hidden" name="token_{{ row.id }}" value="{{ row.token }}">
+                  {% endif %}
+                </td>
+                <td>{{ row.id }}</td>
+                <td>{{ row.date }}</td>
+                <td>{{ row.member }}</td>
+                <td>{{ row.existing }}</td>
+                <td>{{ row.proposed }}</td>
+                <td>${{ row.amount }}</td>
+                <td>{{ row.reason }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="portal-form-actions" style="margin-top:1rem;">
+          <button type="submit" class="btn btn-primary"{% if not portal_live %} disabled{% endif %}>Apply selected descriptions</button>
+        </div>
+      </form>
+      <script>
+        (function () {
+          var all = document.getElementById("desc-select-all");
+          if (!all) return;
+          all.addEventListener("change", function () {
+            document.querySelectorAll(".desc-entry").forEach(function (box) {
+              box.checked = all.checked;
+            });
+          });
+        })();
+      </script>
+      {% else %}
+      <p class="form-note">No automatic tuition or copay descriptions need a correction for these filters.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

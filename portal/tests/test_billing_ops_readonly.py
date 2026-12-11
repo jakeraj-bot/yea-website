@@ -485,6 +485,53 @@ class DryRunAndSchedulerTests(TestCase):
         self.assertTrue(acquire_billing_run_lock("two", ttl_seconds=60))
         release_billing_run_lock("two")
 
+    def test_scheduler_defaults_off(self):
+        import os
+
+        from portal.billing_scheduler import scheduler_enabled
+
+        with patch.dict(os.environ, {"PORTAL_BILLING_SCHEDULER": ""}, clear=False):
+            self.assertFalse(scheduler_enabled())
+        with patch.dict(os.environ, {"PORTAL_BILLING_SCHEDULER": "1"}, clear=False):
+            self.assertTrue(scheduler_enabled())
+
+    def test_scheduler_skips_stale_overdue_plans_without_posting(self):
+        from portal.billing_scheduler import execute_scheduled_billing
+
+        PortalLedgerEntry.objects.filter(family=self.family).delete()
+        self.child.refresh_from_db()
+        self.child.next_charge_date = date(2026, 9, 10)
+        self.child.last_auto_charge_date = None
+        self.child.auto_charge = True
+        self.child.save(update_fields=["next_charge_date", "last_auto_charge_date", "auto_charge"])
+        PortalChildBillingPlan.objects.filter(child=self.child).update(
+            next_charge_date=date(2026, 9, 10),
+            last_auto_charge_date=None,
+            auto_charge=True,
+        )
+        run = execute_scheduled_billing(today=date(2026, 12, 10), trigger="scheduler")
+        self.assertEqual(run.posted_count, 0)
+        self.assertFalse(PortalLedgerEntry.objects.filter(family=self.family, entry_type="charge").exists())
+        self.assertTrue(any("overdue" in (item.get("reason") or "").lower() for item in run.summary))
+
+    def test_admin_command_still_posts_overdue_after_review(self):
+        from portal.billing_scheduler import execute_scheduled_billing
+
+        PortalLedgerEntry.objects.filter(family=self.family).delete()
+        self.child.refresh_from_db()
+        self.child.next_charge_date = date(2026, 12, 10)
+        self.child.last_auto_charge_date = None
+        self.child.auto_charge = True
+        self.child.save(update_fields=["next_charge_date", "last_auto_charge_date", "auto_charge"])
+        PortalChildBillingPlan.objects.filter(child=self.child).update(
+            next_charge_date=date(2026, 12, 10),
+            last_auto_charge_date=None,
+            auto_charge=True,
+        )
+        run = execute_scheduled_billing(today=date(2026, 12, 10), trigger="command")
+        self.assertGreaterEqual(run.posted_count, 1)
+        self.assertTrue(PortalLedgerEntry.objects.filter(family=self.family, entry_type="charge").exists())
+
 
 class ConcurrentSchedulerTests(TransactionTestCase):
     def test_second_run_does_not_repost_same_week(self):

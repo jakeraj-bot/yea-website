@@ -1149,6 +1149,24 @@ GUIDES = {
                 "title": "Who sees this",
                 "body": "Front desk staff and other staff see this. Program director only sees it when billing is turned on for that role or person.",
             },
+            {
+                "title": "Automatic posting after deploy",
+                "body": "The timer stays off until PORTAL_BILLING_SCHEDULER=1. Run a dry-run preview, review overdue plans, then post due charges yourself before turning unattended posting on.",
+            },
+        ],
+    },
+    "charge-descriptions": {
+        "title": "How to correct charge descriptions",
+        "intro": "Preview automatic tuition and copay wording from the program calendar, then apply only the lines you reviewed.",
+        "steps": [
+            {
+                "title": "Filter and preview",
+                "body": "Choose school, posting dates, weekly/biweekly/monthly, and program. Preview shows each charge ID, the old description, the proposed description, the amount, and why it would change.",
+            },
+            {
+                "title": "Apply descriptions only",
+                "body": "Select individual lines or the reviewed batch. Apply changes the wording. It does not change amounts, balances, dates, payments, or 4Cs week flags. Lines that already match, or that changed after preview, are left alone.",
+            },
         ],
     },
     "activity-calendar": {

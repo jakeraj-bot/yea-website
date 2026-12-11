@@ -1219,6 +1219,27 @@ def _parent_weeks_for_periods(profile, start_from=None):
     return weeks, calendar
 
 
+def _parent_weeks_for_child_periods(child, start_from=None):
+    """Billable parent weeks across every authorization on this child."""
+    from .models import PortalAgencyContractWeek
+
+    calendar = get_program_calendar()
+    if not child or not child.pk:
+        return [], calendar
+    weeks = []
+    qs = PortalAgencyContractWeek.objects.filter(profile__child=child).order_by(
+        "week_start", "profile__auth_start", "pk"
+    )
+    for week in qs:
+        if not week_is_parent_billable(week, calendar):
+            continue
+        span = parent_span_for_week(week, calendar)
+        if start_from and not week.parent_posted and span and span[1] < start_from:
+            continue
+        weeks.append(week)
+    return weeks, calendar
+
+
 def _period_dates(weeks, calendar=None):
     starts = []
     ends = []
@@ -1242,6 +1263,16 @@ def parent_charge_periods(profile, plan, start_from=None):
     are left off.
     """
     weeks, calendar = _parent_weeks_for_periods(profile, start_from=start_from)
+    return _periods_from_week_rows(weeks, plan, calendar)
+
+
+def parent_charge_periods_for_child(child, plan, start_from=None):
+    """Parent copay periods using each week's own authorization amount."""
+    weeks, calendar = _parent_weeks_for_child_periods(child, start_from=start_from)
+    return _periods_from_week_rows(weeks, plan, calendar)
+
+
+def _periods_from_week_rows(weeks, plan, calendar):
     periods = []
     for group in group_weeks_for_cadence(weeks, plan):
         periods.append(
@@ -1304,6 +1335,17 @@ def next_unposted_parent_period(profile, plan):
     return None
 
 
+def next_unposted_parent_period_child(child, plan):
+    calendar = get_program_calendar()
+    for period in parent_charge_periods_for_child(child, plan):
+        remaining = [week for week in period["weeks"] if not week.parent_posted]
+        if remaining == period["weeks"]:
+            return period
+        if remaining:
+            return _period_from_remaining_weeks(remaining, calendar, cadence=plan)
+    return None
+
+
 def most_recent_thursday(on_date):
     """Thursday on or before on_date."""
     return on_date - timedelta(days=(on_date.weekday() - FOUR_CS_WEEKLY_POST_WEEKDAY) % 7)
@@ -1349,6 +1391,25 @@ def parent_period_for_biweekly_from_date(profile, plan, start_from):
     return _period_from_remaining_weeks(weeks[:2], calendar, cadence=plan)
 
 
+def parent_period_for_biweekly_from_date_child(child, plan, start_from):
+    """Bi-weekly copay using each week's own authorization, including transitions."""
+    weeks, calendar = _parent_weeks_for_child_periods(child, start_from=start_from)
+    remaining = [week for week in weeks if not week.parent_posted]
+    if not remaining:
+        return None
+    by_monday = {}
+    for week in remaining:
+        monday = week.week_start - timedelta(days=week.week_start.weekday())
+        by_monday.setdefault(monday, []).append(week)
+    mondays = sorted(by_monday)
+    if not mondays:
+        return None
+    grouped = []
+    for monday in mondays[:2]:
+        grouped.extend(by_monday[monday])
+    return _period_from_remaining_weeks(grouped, calendar, cadence=plan)
+
+
 def next_biweekly_charge_date(current):
     if not current:
         return None
@@ -1359,7 +1420,7 @@ def parent_period_for_weekly_thursday_post(profile, plan, post_date):
     """Next unposted weekly period that Thursday-for-next-week would charge.
 
     Does not back-bill older unposted weeks. If the target week is already
-    posted or missing, returns the next later unposted week.
+    posted or missing, returns the next later unposted week on this contract.
     """
     calendar = get_program_calendar()
     target_monday = week_monday_covered_by_thursday(most_recent_thursday(post_date))
@@ -1373,14 +1434,36 @@ def parent_period_for_weekly_thursday_post(profile, plan, post_date):
     return None
 
 
+def parent_period_for_weekly_thursday_post_child(child, plan, post_date):
+    """Weekly copay for the service week Thursday covers, across authorizations.
+
+    Uses only weeks whose Monday is the service week being billed so a
+    future-dated contract is not charged early, and split weeks from a
+    mid-week renewal sum each authorization's parent amount.
+    """
+    calendar = get_program_calendar()
+    target_monday = week_monday_covered_by_thursday(most_recent_thursday(post_date))
+    remaining = []
+    weeks, _calendar = _parent_weeks_for_child_periods(child)
+    for week in weeks:
+        if week.parent_posted:
+            continue
+        week_monday = week.week_start - timedelta(days=week.week_start.weekday())
+        if week_monday == target_monday:
+            remaining.append(week)
+    if not remaining:
+        return None
+    return _period_from_remaining_weeks(remaining, calendar, cadence=plan)
+
+
 def typical_parent_period_amount(profile, plan, start_from=None):
+    """Return the first remaining parent period amount, including a $0 copay."""
     periods = parent_charge_periods(profile, plan, start_from=start_from)
-    if not periods:
-        return profile.weekly_copay or ZERO
-    for period in periods:
-        if period["amount"] > 0:
-            return period["amount"]
-    return periods[0]["amount"]
+    if periods:
+        return periods[0]["amount"]
+    if profile.weekly_copay is not None:
+        return Decimal(profile.weekly_copay).quantize(MONEY)
+    return ZERO
 
 
 @transaction.atomic

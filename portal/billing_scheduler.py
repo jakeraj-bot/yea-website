@@ -6,8 +6,10 @@ charges without a paid Cron Job. Duplicate posting is blocked by a database
 lock plus per-plan select_for_update.
 
 Limitations:
-- If every web worker is down, posting waits until a worker starts again, then
-  posts anything whose next_charge_date is already due.
+- Default is off. Enable PORTAL_BILLING_SCHEDULER=1 only after migrations and a
+  read-only preview of overdue plans. Unattended runs skip next_charge_date
+  values more than 8 days overdue and post at most one period per plan.
+- If every web worker is down, posting waits until a worker starts again.
 - Gunicorn recycles workers; the lock expires so a crashed holder cannot block
   billing indefinitely.
 - A paid Render Cron Job is more isolated from web restarts. Do not add it
@@ -45,7 +47,7 @@ def scheduler_enabled():
         return False
     if raw in {"1", "true", "yes", "on"}:
         return True
-    return not bool(getattr(settings, "DEBUG", True))
+    return False
 
 
 def _management_command_running():
@@ -196,12 +198,12 @@ def execute_scheduled_billing(today=None, dry_run=False, trigger="scheduler"):
             lock_token=token,
         )
         if dry_run:
-            items = preview_due_plan_charges(today=today)
+            items = preview_due_plan_charges(today=today, source=trigger)
             posted = [item for item in items if item.get("status") == "would_post"]
             skipped_items = [item for item in items if item.get("status") == "skipped"]
             errors = [item for item in items if item.get("status") == "error"]
         else:
-            result = run_due_plan_charges_detailed(today=today)
+            result = run_due_plan_charges_detailed(today=today, source=trigger)
             items = result["items"]
             posted = [item for item in items if item.get("status") == "posted"]
             skipped_items = [item for item in items if item.get("status") == "skipped"]

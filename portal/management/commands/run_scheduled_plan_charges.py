@@ -6,9 +6,8 @@ from portal.billing_scheduler import execute_scheduled_billing
 class Command(BaseCommand):
     help = (
         "Post child billing-plan charges that are due today and advance the next date. "
-        "This is the authorized command for weekly, biweekly, and monthly automatic posting. "
-        "On Render, the existing web process also runs this on a timer so charges post "
-        "unattended. Page loads never post charges."
+        "Use --dry-run first after deploy. The in-process scheduler stays off until "
+        "PORTAL_BILLING_SCHEDULER=1. Page loads never post charges."
     )
 
     def add_arguments(self, parser):

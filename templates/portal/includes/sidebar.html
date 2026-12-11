@@ -103,7 +103,7 @@
       </ul>
     </details>
 
-    <details class="portal-nav-group portal-nav-group-members"{% if admin_page_slug == 'families' or admin_page_slug == 'attendance' or admin_page_slug == 'activity-calendar' or admin_page_slug == 'groups' or admin_page_slug == 'outside-programs' or admin_page_slug == 'applications' or admin_page_slug == 'waitlist' or admin_page_slug == 'member-billing' or admin_page_slug == 'member-policies' or admin_page_slug == 'field-trips' or admin_page_slug == 'drop-off-pickup' or admin_page_slug == 'collections' %} open{% endif %}>
+    <details class="portal-nav-group portal-nav-group-members"{% if admin_page_slug == 'families' or admin_page_slug == 'attendance' or admin_page_slug == 'activity-calendar' or admin_page_slug == 'groups' or admin_page_slug == 'outside-programs' or admin_page_slug == 'applications' or admin_page_slug == 'waitlist' or admin_page_slug == 'member-billing' or admin_page_slug == 'charge-descriptions' or admin_page_slug == 'member-policies' or admin_page_slug == 'field-trips' or admin_page_slug == 'drop-off-pickup' or admin_page_slug == 'collections' %} open{% endif %}>
       <summary class="portal-nav-group-label">Members</summary>
       <ul class="portal-nav portal-nav-admin">
         <li><a class="portal-nav-link portal-nav-admin-families{% if admin_page_slug == 'families' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='families' %}" title="All families">All families</a></li>
@@ -114,6 +114,9 @@
         <li><a class="portal-nav-link portal-nav-admin-applications{% if admin_page_slug == 'applications' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='applications' %}" title="Applications">Applications</a></li>
         <li><a class="portal-nav-link portal-nav-admin-waitlist{% if admin_page_slug == 'waitlist' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='waitlist' %}" title="Waitlist">Waitlist</a></li>
         <li><a class="portal-nav-link portal-nav-admin-billing{% if admin_page_slug == 'member-billing' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='member-billing' %}" title="Member billing">Member billing</a></li>
+        {% if not is_ai_assistant %}
+        <li><a class="portal-nav-link portal-nav-admin-charge-descriptions{% if admin_page_slug == 'charge-descriptions' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='charge-descriptions' %}" title="Charge descriptions">Charge descriptions</a></li>
+        {% endif %}
         <li><a class="portal-nav-link portal-nav-admin-collections{% if admin_page_slug == 'collections' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='collections' %}" title="Collections">Collections</a></li>
         <li><a class="portal-nav-link portal-nav-admin-policies{% if admin_page_slug == 'member-policies' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='member-policies' %}" title="Member policies">Member policies</a></li>
         <li><a class="portal-nav-link portal-nav-fieldtrips{% if admin_page_slug == 'field-trips' %} is-active{% endif %}" href="{% url 'portal_admin_page' page='field-trips' %}" title="Field trips">Field trips</a></li>

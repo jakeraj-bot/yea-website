@@ -691,6 +691,61 @@ def admin_post_due_plan_charges(request):
 
 @admin_login_required_post
 @require_POST
+def admin_charge_descriptions_apply(request):
+    from urllib.parse import urlencode
+
+    from django.http import HttpResponseForbidden
+    from django.urls import reverse
+
+    from .ai_assistant import request_is_ai_account
+    from .ledger_description_corrections import apply_description_corrections
+
+    params = {
+        "unit": request.POST.get("unit", ""),
+        "date_from": request.POST.get("date_from", ""),
+        "date_to": request.POST.get("date_to", ""),
+        "cadence": request.POST.get("cadence", ""),
+        "program": request.POST.get("program", ""),
+        "preview": "1",
+    }
+    redirect_url = reverse("portal_admin_page", kwargs={"page": "charge-descriptions"})
+    redirect_url = f"{redirect_url}?{urlencode(params)}"
+    if request_is_ai_account(request):
+        return HttpResponseForbidden("The AI assistant cannot change charge descriptions.")
+    if not _admin_needs_live(request):
+        return redirect(redirect_url)
+    tokens = []
+    for raw_id in request.POST.getlist("entry_id"):
+        token = request.POST.get(f"token_{raw_id}", "")
+        if token:
+            tokens.append(token)
+    if not tokens:
+        messages.error(request, "Select at least one proposed correction.")
+        return redirect(redirect_url)
+    try:
+        result = apply_description_corrections(tokens, request=request)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect(redirect_url)
+    applied = len(result["applied"])
+    skipped = len(result["skipped"])
+    if applied:
+        messages.success(
+            request,
+            f"Updated {applied} charge description(s). Amounts, dates, and balances were not changed.",
+        )
+    if skipped:
+        messages.warning(
+            request,
+            f"{skipped} selected charge(s) were skipped because they changed after preview or were not eligible.",
+        )
+    if not applied and not skipped:
+        messages.info(request, "No descriptions were changed.")
+    return redirect(redirect_url)
+
+
+@admin_login_required_post
+@require_POST
 def admin_staff_edit(request):
     from .admin_services import update_staff_user
 

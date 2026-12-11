@@ -63,4 +63,4 @@ jobs:
       - name: Install test dependencies
         run: pip install -r requirements.txt
       - name: Run AI assistant and deploy-safety tests on PostgreSQL
-        run: python manage.py test portal.tests.test_ai_assistant portal.tests.test_portal_security portal.tests.test_ai_rollback_compat portal.tests.test_billing_week_month_readonly portal.tests.test_billing_ops_readonly --verbosity=2
+        run: python manage.py test portal.tests.test_ai_assistant portal.tests.test_portal_security portal.tests.test_ai_rollback_compat portal.tests.test_billing_week_month_readonly portal.tests.test_billing_ops_readonly portal.tests.test_four_cs_agency_billing portal.tests.test_charge_descriptions_and_calendar_weeks portal.tests.test_four_cs_contract_sync portal.tests.test_ledger_description_corrections --verbosity=2
