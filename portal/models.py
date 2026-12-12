@@ -93,9 +93,15 @@ class PortalChild(models.Model):
     charge_month_day = models.PositiveSmallIntegerField(null=True, blank=True)
     is_drop_off = models.BooleanField(default=False)
     withdrawn_on = models.DateField(null=True, blank=True)
-    withdrawal_reason = models.CharField(max_length=64, blank=True)
+    withdrawal_reason = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        db_default="",
+    )
     billing_cleared = models.BooleanField(
         default=False,
+        db_default=False,
         help_text="True after withdrawal removes recurring plans so sync cannot recreate them.",
     )
 
@@ -131,6 +137,8 @@ class PortalChildBillingPlan(models.Model):
     program_key = models.CharField(
         max_length=32,
         blank=True,
+        default="",
+        db_default="",
         db_index=True,
         help_text="Enrollment program this plan bills: after_school, before_care, summer_camp, drop_off.",
     )
