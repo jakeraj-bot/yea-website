@@ -563,13 +563,13 @@ def _family_hub_context(request, area, family_slug, page_title, family_tab, **ex
 
 
 def _family_billing_bundle(request, area, family_slug):
+    from .ai_assistant import request_is_ai_account
     from .billing_services import (
         MONTH_DAYS,
         WEEKDAYS,
         get_family_for_billing,
         get_refundable_payments,
         prepare_billing_for_staff,
-        run_due_plan_charges,
     )
     from .staff_auth import billing_permissions_for_staff, get_staff_account
 
@@ -580,19 +580,17 @@ def _family_billing_bundle(request, area, family_slug):
     unit = None if area == "admin" else _staff_unit(request)
     refundable_payments = []
     staff_stripe_enabled = stripe_configured()
+    ai_readonly = request_is_ai_account(request)
     if _portal_families_live() and (area == "admin" or unit):
-        posted = run_due_plan_charges()
-        if posted:
-            messages.success(request, f"Posted {len(posted)} scheduled plan charge(s).")
         family = get_family_for_billing(family_slug, unit, family_id=_family_id_from_request(request))
         if not family:
             return None
-        if staff_stripe_enabled:
+        if staff_stripe_enabled and not ai_readonly:
             from .stripe_services import confirm_checkout_payment, reconcile_pending_stripe_payments_for_family
 
             session_id = (request.GET.get("session_id") or "").strip()
             if session_id:
-                confirmed = confirm_checkout_payment(session_id)
+                confirmed = confirm_checkout_payment(session_id, family=family)
                 if confirmed:
                     messages.success(request, "Card payment posted to the family ledger.")
                     try:
@@ -1804,11 +1802,17 @@ def parent_payment_success(request):
         from .stripe_services import confirm_checkout_payment, reconcile_pending_stripe_payments_for_family
 
         if session_id:
-            payment = confirm_checkout_payment(session_id) or payment
+            payment = confirm_checkout_payment(
+                session_id,
+                family=account.family if account else None,
+                require_family=True,
+            )
         if not payment and account:
             reconciled = reconcile_pending_stripe_payments_for_family(account.family)
             if reconciled:
                 payment = reconciled[-1]
+        if payment and account and payment.family_id != account.family_id:
+            payment = None
     if not payment:
         messages.error(request, "We could not confirm your payment. Contact YEA if you were charged.")
         return redirect("portal_parent_page", page="billing")
@@ -2012,6 +2016,9 @@ def parent_receipts_print(request):
         payments = account.family.payments.filter(status="paid").order_by("-paid_at")
         if ref:
             payments = payments.filter(receipt_no=ref)
+            if not payments.exists():
+                messages.error(request, "We could not find that receipt.")
+                return redirect("portal_parent_page", page="receipts")
         print_receipts = [payment_to_receipt_dict(p, preview_key) for p in payments]
     else:
         receipts = PARENT_RECEIPTS.get(preview_key, [])
@@ -4752,6 +4759,7 @@ def admin_page(request, page):
         "agencies": "portal/admin/agencies.html",
         "fees": "portal/admin/fees.html",
         "member-billing": "portal/admin/member_billing.html",
+        "charge-descriptions": "portal/admin/charge_descriptions.html",
         "billing-settings": "portal/admin/billing_settings.html",
         "billing-permissions": "portal/admin/billing_permissions.html",
         "email-settings": "portal/admin/email_settings.html",
@@ -5033,9 +5041,12 @@ def admin_page(request, page):
     if page == "program-calendar":
         from .agency_weeks import program_calendar_form
 
+        from .ai_assistant import request_is_ai_account
+
         context["calendar"] = program_calendar_form(
             month=request.GET.get("month"),
             tab=request.GET.get("tab"),
+            persist=not request_is_ai_account(request),
         )
     if page == "member-billing":
         unit_slug = request.GET.get("unit", "")
@@ -5046,18 +5057,16 @@ def admin_page(request, page):
         show_preview = request.GET.get("preview") == "1"
         if context.get("portal_live"):
             from .admin_services import get_units_live
+            from .billing_scheduler import recent_billing_runs
             from .billing_services import (
                 build_bulk_charge_preview,
                 get_org_ledger_live,
                 get_scheduled_plan_charges,
-                run_due_plan_charges,
             )
 
-            posted = run_due_plan_charges()
-            if posted:
-                messages.success(request, f"Posted {len(posted)} scheduled plan charge(s).")
             context["units"] = get_units_live()
             context["scheduled_plan_charges"] = get_scheduled_plan_charges()
+            context["billing_runs"] = recent_billing_runs()
             context["bulk_filter"] = {
                 "unit": unit_slug,
                 "mode": charge_mode,
@@ -5081,6 +5090,9 @@ def admin_page(request, page):
             from .billing_services import default_entry_date
 
             context["today"] = default_entry_date().isoformat()
+            from .billing_scheduler import scheduler_enabled
+
+            context["scheduler_enabled"] = scheduler_enabled()
         else:
             context["units"] = UNITS
             context["bulk_filter"] = {"unit": "", "mode": "weekly_tuition", "billing_type": "", "custom_amount": "", "custom_description": ""}
@@ -5088,7 +5100,48 @@ def admin_page(request, page):
             context["ledger_entries"] = []
             context["show_bulk_preview"] = False
             context["scheduled_plan_charges"] = []
+            context["billing_runs"] = []
             context["today"] = date.today().isoformat()
+            context["scheduler_enabled"] = False
+    if page == "charge-descriptions":
+        from .ai_assistant import request_is_ai_account
+        from .billing_programs import PROGRAM_KEY_CHOICES
+        from .ledger_description_corrections import parse_filter_dates, preview_description_corrections
+
+        if request_is_ai_account(request):
+            return HttpResponseForbidden("This record is not available to the AI assistant.")
+        unit_slug = request.GET.get("unit", "").strip()
+        cadence = request.GET.get("cadence", "").strip()
+        program_key = request.GET.get("program", "").strip()
+        date_from, date_to = parse_filter_dates(request.GET.get("date_from"), request.GET.get("date_to"))
+        show_preview = request.GET.get("preview") == "1"
+        context["desc_filter"] = {
+            "unit": unit_slug,
+            "cadence": cadence,
+            "program": program_key,
+            "date_from": date_from.isoformat() if date_from else "",
+            "date_to": date_to.isoformat() if date_to else "",
+        }
+        context["programs"] = PROGRAM_KEY_CHOICES
+        context["show_preview"] = show_preview
+        if context.get("portal_live"):
+            from .admin_services import get_units_live
+
+            context["units"] = get_units_live()
+            context["preview"] = (
+                preview_description_corrections(
+                    unit_slug=unit_slug,
+                    date_from=date_from,
+                    date_to=date_to,
+                    cadence=cadence,
+                    program_key=program_key,
+                )
+                if show_preview
+                else {"rows": [], "count": 0, "eligible_count": 0, "truncated": False}
+            )
+        else:
+            context["units"] = UNITS
+            context["preview"] = {"rows": [], "count": 0, "eligible_count": 0, "truncated": False}
     if page == "billing-settings":
         if context.get("portal_live"):
             from .admin_services import get_member_families_live, get_parent_accounts_live

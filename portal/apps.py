@@ -12,3 +12,10 @@ class PortalConfig(AppConfig):
         from .forms import DjangoAdminAuthenticationForm
 
         admin.site.login_form = DjangoAdminAuthenticationForm
+        try:
+            from .billing_scheduler import start_in_process_scheduler
+
+            start_in_process_scheduler()
+        except Exception:
+            # Never block startup (migrate, tests, collectstatic) on the scheduler.
+            pass

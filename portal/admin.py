@@ -10,6 +10,8 @@ from .models import (
     PortalOrgSetting,
     PortalOutsideProgram,
     PortalCalendarActivity,
+    PortalBillingPlanArchive,
+    PortalBillingRun,
     PortalChild,
     PortalChildBillingPlan,
     PortalEmailTemplate,
@@ -61,9 +63,24 @@ class PortalChildAdmin(admin.ModelAdmin):
 
 @admin.register(PortalChildBillingPlan)
 class PortalChildBillingPlanAdmin(admin.ModelAdmin):
-    list_display = ("child", "description", "billing_plan", "billing_amount", "auto_charge", "sort_order")
-    list_filter = ("billing_plan", "auto_charge")
+    list_display = ("child", "description", "program_key", "billing_plan", "billing_amount", "auto_charge", "sort_order")
+    list_filter = ("billing_plan", "auto_charge", "program_key")
     search_fields = ("child__name", "description")
+
+
+@admin.register(PortalBillingPlanArchive)
+class PortalBillingPlanArchiveAdmin(admin.ModelAdmin):
+    list_display = ("child", "program_key", "reason", "effective_date", "archived_at")
+    list_filter = ("program_key",)
+    search_fields = ("child__name", "reason")
+    readonly_fields = ("snapshot", "archived_at")
+
+
+@admin.register(PortalBillingRun)
+class PortalBillingRunAdmin(admin.ModelAdmin):
+    list_display = ("started_at", "trigger", "status", "posted_count", "skipped_count", "error_count", "dry_run")
+    list_filter = ("trigger", "status", "dry_run")
+    readonly_fields = ("summary", "error_text", "started_at", "finished_at")
 
 
 @admin.register(AttendanceRecord)

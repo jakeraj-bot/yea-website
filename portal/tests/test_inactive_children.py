@@ -109,6 +109,8 @@ class InactiveChildrenAndPhoneSearchTests(TestCase):
                 "family_id": self.family.pk,
                 "child_id": self.maya.pk,
                 "active": "0",
+                "withdrawal_date": "2026-12-11",
+                "withdrawal_reason": "parent_request",
                 "next": reverse("portal_admin_page", kwargs={"page": "families"}) + "?tab=inactive",
             },
         )
@@ -156,6 +158,8 @@ class InactiveChildrenAndPhoneSearchTests(TestCase):
                 "family_id": self.family.pk,
                 "child_id": self.maya.pk,
                 "active": "0",
+                "withdrawal_date": "2026-12-11",
+                "withdrawal_reason": "parent_request",
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -207,6 +211,8 @@ class InactiveChildrenAndPhoneSearchTests(TestCase):
                 "family_id": self.family.pk,
                 "child_id": self.maya.pk,
                 "active": "0",
+                "withdrawal_date": "2026-12-11",
+                "withdrawal_reason": "parent_request",
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -227,6 +233,9 @@ class InactiveChildrenAndPhoneSearchTests(TestCase):
                 "family_id": self.family.pk,
                 "child_id": self.maya.pk,
                 "active": "1",
+                "billing_plan": "Weekly",
+                "billing_amount": "70.00",
+                "next_charge_date": "2026-12-17",
             },
         )
         self.assertEqual(restore.status_code, 302)
@@ -253,7 +262,13 @@ class InactiveChildrenAndPhoneSearchTests(TestCase):
         _staff_login(self.client, self.admin, "admin")
         response = self.client.post(
             reverse("portal_admin_family_child_status", kwargs={"family_slug": "solo"}),
-            {"family_id": solo.pk, "child_id": child.pk, "active": "0"},
+            {
+                "family_id": solo.pk,
+                "child_id": child.pk,
+                "active": "0",
+                "withdrawal_date": "2026-12-11",
+                "withdrawal_reason": "parent_request",
+            },
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(PortalChild.objects.count(), child_count)
@@ -298,6 +313,9 @@ class InactiveChildrenAndPhoneSearchTests(TestCase):
                 "family_id": self.family.pk,
                 "child_id": self.maya.pk,
                 "active": "1",
+                "billing_plan": "Weekly",
+                "billing_amount": "70.00",
+                "next_charge_date": "2026-12-17",
             },
         )
         self.assertEqual(response.status_code, 302)

@@ -66,23 +66,23 @@ class AutomaticChargeDescriptionTemplateTests(TestCase):
         charge = PortalLedgerEntry.objects.get(family=self.family, entry_type="charge")
         self.assertEqual(
             charge.description,
-            "CC WK 5 - Weekly Charge - for (10/5/2026 - 10/9/2026)",
+            "CC WK 6 - Weekly Charge - for (10/12/2026 - 10/16/2026)",
         )
         self.assertNotIn("After care", charge.description)
 
     def test_private_biweekly_includes_both_weeks_and_ranges(self):
         expected = (
-            "CC WK 5 & 6 - Bi-Weekly Charge - for (10/5/2026 - 10/9/2026) "
-            "and (10/12/2026 - 10/16/2026)"
+            "CC WK 6 & 7 - Bi-Weekly Charge - for (10/12/2026 - 10/16/2026) "
+            "and (10/19/2026 - 10/23/2026)"
         )
         self.assertEqual(
             automatic_charge_name(
                 "Bi-weekly",
                 "tuition",
-                week_numbers=[5, 6],
+                week_numbers=[6, 7],
                 week_spans=[
-                    (date(2026, 10, 5), date(2026, 10, 9)),
                     (date(2026, 10, 12), date(2026, 10, 16)),
+                    (date(2026, 10, 19), date(2026, 10, 23)),
                 ],
             ),
             expected,
@@ -102,13 +102,13 @@ class AutomaticChargeDescriptionTemplateTests(TestCase):
             )
         charge = PortalLedgerEntry.objects.get(family=self.family, entry_type="charge")
         self.assertEqual(charge.description, expected)
-        self.assertIn("CC WK 5 & 6", charge.description)
-        self.assertIn("10/5/2026", charge.description)
+        self.assertIn("CC WK 6 & 7", charge.description)
         self.assertIn("10/12/2026", charge.description)
+        self.assertIn("10/19/2026", charge.description)
         self.assertNotIn("After care", charge.description)
 
     def test_private_monthly_template(self):
-        expected = "October - Monthly Charge - for CC WK 4, 5, 6, 7, 8"
+        expected = "October - Monthly Charge - CC WK 4, 5, 6, 7, 8"
         today = date(2026, 10, 9)
         with patch("portal.billing_services.timezone.localdate", return_value=today):
             update_child_billing_plan(
@@ -188,7 +188,7 @@ class FourCsChargeDescriptionTemplateTests(TestCase):
         self.assertEqual(charge.amount, Decimal("53.00"))
 
     def test_4cs_monthly_template(self):
-        expected = "October - 4Cs Copay Monthly Charge - for CC WK 4, 5, 6, 7, 8"
+        expected = "October - 4Cs Copay Monthly Charge - CC WK 4, 5, 6, 7, 8"
         self.assertEqual(
             automatic_charge_name(
                 "Monthly",
@@ -233,7 +233,7 @@ class FourCsChargeDescriptionTemplateTests(TestCase):
                 week_numbers=[4, 5, 6, 7, 8],
                 month_date=date(2026, 10, 9),
             ),
-            "October - 4Cs Agency Monthly Charge - for CC WK 4, 5, 6, 7, 8",
+            "October - 4Cs Agency Monthly Charge - CC WK 4, 5, 6, 7, 8",
         )
 
 
