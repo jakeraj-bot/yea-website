@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 import threading
 import time
+import traceback
 import uuid
 from datetime import timedelta
 
@@ -49,12 +51,31 @@ _SENSITIVE_ERROR_MARKERS = (
     "postgresql://",
     "mysql://",
     "sqlite://",
+    "mongodb://",
+    "redis://",
+    "amqp://",
     "api_key",
     "apikey",
     "sk_live",
     "sk_test",
     "authorization",
+    "bearer ",
 )
+_TECHNICAL_ERROR_MARKERS = (
+    "traceback",
+    "psycopg",
+    "operationalerror",
+    "django.db",
+    "select ",
+    "insert ",
+    "update ",
+    "from portal_",
+)
+_SECRET_VALUE_RE = re.compile(
+    r"(?i)(password|secret|token|api[_-]?key|authorization|bearer)\s*[:=]\s*\S+"
+)
+_URL_RE = re.compile(r"(?i)\b(?:postgres|postgresql|mysql|mongodb|redis|amqp|https?)://\S+")
+_SK_RE = re.compile(r"\bsk_(?:live|test)_[A-Za-z0-9]+")
 
 
 def scheduler_enabled():
@@ -231,11 +252,31 @@ def _review_count_for_run(run):
     return _status_count(getattr(run, "summary", None) or [], "review")
 
 
+def _redact_log_text(text):
+    """Strip credentials and connection strings from log lines."""
+    out = _URL_RE.sub("[redacted-url]", str(text or ""))
+    out = _SK_RE.sub("[redacted-key]", out)
+    out = _SECRET_VALUE_RE.sub(lambda match: f"{match.group(1)}=[redacted]", out)
+    return out[:4000]
+
+
+def _looks_sensitive_or_technical(text):
+    lowered = str(text or "").lower()
+    if any(marker in lowered for marker in _SENSITIVE_ERROR_MARKERS):
+        return True
+    if any(marker in lowered for marker in _TECHNICAL_ERROR_MARKERS):
+        return True
+    if "://" in str(text or ""):
+        return True
+    if "\n" in str(text or "") or len(str(text or "")) > 240:
+        return True
+    return False
+
+
 def public_billing_failure_text(exc=None, text=""):
     """Operator-facing failure copy. Secrets and connection strings stay in logs."""
     raw = str(exc or text or "").strip()
-    lowered = raw.lower()
-    if exc is not None or any(marker in lowered for marker in _SENSITIVE_ERROR_MARKERS):
+    if exc is not None or _looks_sensitive_or_technical(raw):
         name = type(exc).__name__ if exc is not None else "Error"
         return f"Billing run failed ({name}). Check server logs for details."
     if len(raw) > 240:
@@ -243,20 +284,49 @@ def public_billing_failure_text(exc=None, text=""):
     return raw or "Billing run failed. Check server logs for details."
 
 
+def public_plan_exception_reason(exc):
+    """Sanitize a per-plan exception for previews, summaries, and operator output."""
+    raw = str(exc or "").strip()
+    logger.error(
+        "Plan billing failed (%s): %s\n%s",
+        type(exc).__name__,
+        _redact_log_text(raw),
+        _redact_log_text(traceback.format_exc()),
+    )
+    if _looks_sensitive_or_technical(raw) or not isinstance(exc, ValueError):
+        return f"Plan billing failed ({type(exc).__name__}). Check server logs."
+    return raw[:240]
+
+
 def describe_billing_run(run):
     """(messages-level, text) for admin/command output. Failed runs are never 'no due charges'."""
     if run is None:
         return "error", "Billing could not start. Another run may be in progress."
     if getattr(run, "is_preview", False):
-        return (
-            "info",
+        preview_note = (
             "PREVIEW ONLY — no charges, plans, locks, or billing-run records were written. "
-            "Results may change before execution.",
+            "Results may change before execution."
         )
+        if run.error_count:
+            return "error", f"{preview_note} Preview listed {run.error_count} error(s)."
+        return "info", preview_note
     from .models import PortalBillingRun
 
     if run.status == PortalBillingRun.STATUS_SKIPPED_LOCK:
         return "warning", "Another billing run is already in progress. Try again in a few minutes."
+    if getattr(run, "summary_save_failed", False):
+        if run.posted_count:
+            posted_bit = (
+                f"{run.posted_count} charge(s) already posted were kept and were not rolled back. "
+            )
+        else:
+            posted_bit = "No charges were posted. "
+        return (
+            "error",
+            posted_bit
+            + "The billing-run history row could not be saved. "
+            "The scheduler lock was released. Check server logs.",
+        )
     reviews = _review_count_for_run(run)
     zeros = _status_count(run.summary or [], "zero_copay")
     failed = run.status == PortalBillingRun.STATUS_FAILED or bool(run.error_text) or run.error_count
@@ -327,42 +397,55 @@ def execute_scheduled_billing(today=None, dry_run=False, trigger="scheduler"):
             logger.info("Could not record a skipped billing run while another run holds the lock.")
             return None
     run = None
+    summary_save_failed = False
     try:
-        run = PortalBillingRun.objects.create(
-            trigger=trigger,
-            status=PortalBillingRun.STATUS_STARTED,
-            dry_run=False,
-            lock_token=token,
-        )
-        result = run_due_plan_charges_detailed(today=today, source=trigger)
-        items = result["items"]
-        posted = [item for item in items if item.get("status") == "posted"]
-        skipped_items = [item for item in items if item.get("status") == "skipped"]
-        errors = [item for item in items if item.get("status") == "error"]
-        run.summary = items
-        run.posted_count = len(posted)
-        run.skipped_count = len(skipped_items)
-        run.error_count = len(errors)
-        run.status = PortalBillingRun.STATUS_FAILED if errors else PortalBillingRun.STATUS_SUCCESS
-        if errors:
-            run.error_text = "\n".join(
-                f"{item.get('child') or ''}: {item.get('reason') or 'error'}" for item in errors
+        try:
+            run = PortalBillingRun.objects.create(
+                trigger=trigger,
+                status=PortalBillingRun.STATUS_STARTED,
+                dry_run=False,
+                lock_token=token,
             )
-    except Exception as exc:
-        logger.exception("Scheduled billing run failed")
-        if run is not None:
-            run.status = PortalBillingRun.STATUS_FAILED
-            run.error_text = public_billing_failure_text(exc)
-            run.error_count = max(int(run.error_count or 0), 1)
+            result = run_due_plan_charges_detailed(today=today, source=trigger)
+            items = result["items"]
+            posted = [item for item in items if item.get("status") == "posted"]
+            skipped_items = [item for item in items if item.get("status") == "skipped"]
+            errors = [item for item in items if item.get("status") == "error"]
+            run.summary = items
+            run.posted_count = len(posted)
+            run.skipped_count = len(skipped_items)
+            run.error_count = len(errors)
+            run.status = PortalBillingRun.STATUS_FAILED if errors else PortalBillingRun.STATUS_SUCCESS
+            if errors:
+                run.error_text = "\n".join(
+                    f"{item.get('child') or ''}: {item.get('reason') or 'error'}" for item in errors
+                )
+        except Exception as exc:
+            logger.error(
+                "Scheduled billing run failed (%s): %s\n%s",
+                type(exc).__name__,
+                _redact_log_text(str(exc)),
+                _redact_log_text(traceback.format_exc()),
+            )
+            if run is not None:
+                run.status = PortalBillingRun.STATUS_FAILED
+                run.error_text = public_billing_failure_text(exc)
+                run.error_count = max(int(run.error_count or 0), 1)
     finally:
         try:
             if run is not None:
                 run.finished_at = timezone.now()
                 run.save()
         except Exception:
-            logger.exception("Could not save billing run summary")
+            summary_save_failed = True
+            logger.error(
+                "Could not save billing run summary: %s",
+                _redact_log_text(traceback.format_exc()),
+            )
         finally:
             release_billing_run_lock(token)
+    if run is not None:
+        run.summary_save_failed = summary_save_failed
     return run
 
 

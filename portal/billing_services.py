@@ -2661,13 +2661,15 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
                 _walk_due_periods(due_child, due_child, today, max_periods, persist=False)
             )
         except Exception as exc:
+            from .billing_scheduler import public_plan_exception_reason
+
             items.append(
                 _charge_result_row(
                     family=due_child.family.name,
                     child=due_child.name,
                     plan=due_child.billing_plan,
                     status="error",
-                    reason=str(exc),
+                    reason=public_plan_exception_reason(exc),
                 )
             )
     extra = _due_extra_plans(today=today, child=child)
@@ -2701,6 +2703,8 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
                 )
             )
         except Exception as exc:
+            from .billing_scheduler import public_plan_exception_reason
+
             items.append(
                 _charge_result_row(
                     family=extra_plan.child.family.name,
@@ -2708,7 +2712,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
                     program=_plan_program_label(extra_plan),
                     plan=extra_plan.billing_plan,
                     status="error",
-                    reason=str(exc),
+                    reason=public_plan_exception_reason(exc),
                 )
             )
     return items
@@ -2813,6 +2817,8 @@ def run_due_plan_charges_detailed(today=None, child=None, plan=None, source="com
     max_periods, stale_days = _scheduler_limits(source)
 
     def _record_error(target_child, target_plan, exc):
+        from .billing_scheduler import public_plan_exception_reason
+
         items.append(
             _charge_result_row(
                 family=getattr(getattr(target_child, "family", None), "name", ""),
@@ -2820,7 +2826,7 @@ def run_due_plan_charges_detailed(today=None, child=None, plan=None, source="com
                 program=_plan_program_label(target_plan or target_child),
                 plan=getattr(target_plan or target_child, "billing_plan", ""),
                 status="error",
-                reason=str(exc),
+                reason=public_plan_exception_reason(exc),
             )
         )
 

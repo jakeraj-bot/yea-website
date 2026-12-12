@@ -21,10 +21,15 @@ from portal.billing_scheduler import (
     execute_scheduled_billing,
     preview_scheduled_billing,
     public_billing_failure_text,
+    public_plan_exception_reason,
     release_billing_run_lock,
     should_start_in_process,
 )
-from portal.billing_services import update_child_billing_plan
+from portal.billing_services import (
+    preview_due_plan_charges,
+    run_due_plan_charges_detailed,
+    update_child_billing_plan,
+)
 from portal.models import (
     PortalAgencyContractWeek,
     PortalBillingRun,
@@ -253,6 +258,60 @@ class BillingPreviewAndFailureTests(TestCase):
         self.assertNotIn("hunter2", text)
         self.assertIn("RuntimeError", text)
 
+    def test_plan_exception_reason_sanitizes_unexpected_errors(self):
+        secret = "password=hunter2 postgres://yea:secret@localhost/yea"
+        reason = public_plan_exception_reason(RuntimeError(secret))
+        self.assertNotIn("hunter2", reason)
+        self.assertNotIn("postgres://", reason)
+        self.assertIn("RuntimeError", reason)
+        operational = public_plan_exception_reason(
+            ValueError("Set a plan amount on Jordan before charging.")
+        )
+        self.assertIn("Set a plan amount", operational)
+
+    def test_preview_and_execute_rows_sanitize_plan_exceptions(self):
+        secret = "password=hunter2 postgres://yea:secret@localhost/yea"
+
+        def _boom(*args, **kwargs):
+            raise RuntimeError(secret)
+
+        before_ledger = PortalLedgerEntry.objects.filter(family=self.family).count()
+        with patch("portal.billing_services._walk_due_periods", side_effect=_boom):
+            preview = preview_due_plan_charges(today=date(2026, 12, 10), child=self.child)
+            executed = run_due_plan_charges_detailed(
+                today=date(2026, 12, 10), source="command"
+            )
+        for items in (preview, executed["items"]):
+            errors = [item for item in items if item.get("status") == "error"]
+            self.assertTrue(errors, items)
+            blob = " ".join(item.get("reason") or "" for item in errors)
+            self.assertNotIn("hunter2", blob)
+            self.assertNotIn("postgres://", blob)
+            self.assertNotIn("secret", blob.lower())
+        self.assertEqual(
+            PortalLedgerEntry.objects.filter(family=self.family).count(),
+            before_ledger,
+        )
+
+    def test_dry_run_with_errors_exits_nonzero_and_stays_read_only(self):
+        PortalBillingSchedulerLock.objects.all().delete()
+        before = self._snapshot()
+        out = StringIO()
+
+        def _boom(*args, **kwargs):
+            raise RuntimeError("password=hunter2 postgres://yea:secret@localhost/yea")
+
+        with patch("portal.billing_services._walk_due_periods", side_effect=_boom), patch(
+            "portal.billing_services.timezone.localdate", return_value=date(2026, 12, 10)
+        ):
+            with self.assertRaises(CommandError) as raised:
+                call_command("run_scheduled_plan_charges", "--dry-run", stdout=out)
+        combined = f"{out.getvalue()}\n{raised.exception}"
+        self.assertIn("PREVIEW ONLY", str(raised.exception))
+        self.assertNotIn("hunter2", combined)
+        self.assertNotIn("postgres://", combined)
+        self.assertEqual(self._snapshot(), before)
+
     def test_lock_is_released_when_saving_the_run_summary_fails(self):
         real_save = PortalBillingRun.save
 
@@ -265,14 +324,50 @@ class BillingPreviewAndFailureTests(TestCase):
             "portal.billing_services.run_due_plan_charges_detailed",
             return_value={"items": []},
         ), patch.object(PortalBillingRun, "save", boom):
-            execute_scheduled_billing(today=date(2026, 12, 10), trigger="command")
+            run = execute_scheduled_billing(today=date(2026, 12, 10), trigger="command")
+        self.assertTrue(getattr(run, "summary_save_failed", False))
+        kind, text = describe_billing_run(run)
+        self.assertEqual(kind, "error")
+        self.assertIn("could not be saved", text.lower())
+        self.assertIn("lock was released", text.lower())
+        self.assertNotIn("rolled back", text.lower())
         self.assertTrue(acquire_billing_run_lock("after-fail", ttl_seconds=60))
         release_billing_run_lock("after-fail")
+        with patch(
+            "portal.billing_services.run_due_plan_charges_detailed",
+            return_value={"items": []},
+        ), patch.object(PortalBillingRun, "save", boom):
+            with self.assertRaises(CommandError) as raised:
+                call_command("run_scheduled_plan_charges")
+        self.assertIn("could not be saved", str(raised.exception).lower())
+        self.assertNotIn("rolled back", str(raised.exception).lower())
         if connection.vendor == "postgresql":
             with connection.cursor() as cursor:
                 cursor.execute("SELECT pg_try_advisory_lock(%s)", [ADVISORY_LOCK_KEY])
                 self.assertTrue(cursor.fetchone()[0])
                 cursor.execute("SELECT pg_advisory_unlock(%s)", [ADVISORY_LOCK_KEY])
+
+    def test_save_failure_after_posting_does_not_imply_rollback(self):
+        real_save = PortalBillingRun.save
+
+        def boom(self, *args, **kwargs):
+            if self.finished_at:
+                raise OperationalError("simulated save failure")
+            return real_save(self, *args, **kwargs)
+
+        with patch.object(PortalBillingRun, "save", boom):
+            run = execute_scheduled_billing(today=date(2026, 12, 10), trigger="command")
+        self.assertTrue(getattr(run, "summary_save_failed", False))
+        self.assertGreaterEqual(
+            PortalLedgerEntry.objects.filter(family=self.family, entry_type="charge").count(),
+            1,
+        )
+        kind, text = describe_billing_run(run)
+        self.assertEqual(kind, "error")
+        self.assertIn("not rolled back", text.lower())
+        self.assertIn("lock was released", text.lower())
+        self.assertTrue(acquire_billing_run_lock("after-fail-post", ttl_seconds=60))
+        release_billing_run_lock("after-fail-post")
 
 
 @override_settings(PORTAL_PREVIEW_MODE=False)

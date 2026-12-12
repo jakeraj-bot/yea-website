@@ -37,6 +37,8 @@ class Command(BaseCommand):
                 f"skipped {preview.skipped_count}, zero-copay {preview.zero_copay_count}, "
                 f"review {preview.review_count}, errors {preview.error_count}."
             )
+            if preview.error_count:
+                raise CommandError(text)
             return
 
         run = execute_scheduled_billing(trigger="command")
