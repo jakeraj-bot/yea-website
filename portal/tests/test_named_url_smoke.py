@@ -102,6 +102,7 @@ ADMIN_PAGES = [
     "agencies",
     "fees",
     "member-billing",
+    "charge-descriptions",
     "billing-settings",
     "billing-permissions",
     "email-settings",

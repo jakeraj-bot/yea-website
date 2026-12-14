@@ -1,9 +1,36 @@
 {% if app_slug %}
-<form method="post" action="{% if portal_area == 'admin' %}{% url 'portal_admin_application_status' app_slug=app_slug %}{% else %}{% url 'portal_staff_application_status' app_slug=app_slug %}{% endif %}" class="portal-inline-form" onsubmit="return confirm('{% if make_active %}Restore this {{ program_short|default:'program' }} application for {{ child_name }}? They will show on {{ program_short|default:'that program' }} attendance again. The whole child stays as they are.{% else %}Make this {{ program_short|default:'program' }} application inactive for {{ child_name }}? They will leave {{ program_short|default:'that program' }} attendance. Other programs and the child account stay as they are.{% endif %}');">
+<form method="post" action="{% if portal_area == 'admin' %}{% url 'portal_admin_application_status' app_slug=app_slug %}{% else %}{% url 'portal_staff_application_status' app_slug=app_slug %}{% endif %}" class="portal-inline-form portal-withdraw-form" onsubmit="return confirm('{% if make_active %}Restore this {{ program_short|default:'program' }} application for {{ child_name }}? Confirm the rate, frequency, and a new billing start date. Other programs stay as they are.{% else %}Make this {{ program_short|default:'program' }} application inactive for {{ child_name }}? They leave {{ program_short|default:'that program' }} attendance and that program’s recurring billing stops. Other programs and the ledger stay.{% endif %}');">
   {% csrf_token %}
   {% if family_id %}<input type="hidden" name="family_id" value="{{ family_id }}">{% endif %}
   <input type="hidden" name="active" value="{% if make_active %}1{% else %}0{% endif %}">
   <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  {% if make_active %}
+  <label class="form-note">Frequency
+    <select name="billing_plan" class="portal-select" required>
+      <option value="Weekly">Weekly</option>
+      <option value="Bi-weekly">Bi-weekly</option>
+      <option value="Monthly">Monthly</option>
+    </select>
+  </label>
+  <label class="form-note">Rate
+    <input name="billing_amount" type="number" step="0.01" min="0" class="portal-input" placeholder="0.00">
+  </label>
+  <label class="form-note">New billing start
+    <input name="next_charge_date" type="date" class="portal-input" required>
+  </label>
+  {% else %}
+  <label class="form-note">Effective date
+    <input name="withdrawal_date" type="date" class="portal-input" value="{% now 'Y-m-d' %}" required>
+  </label>
+  <label class="form-note">Reason
+    <select name="withdrawal_reason" class="portal-select" required>
+      <option value="parent_request">Parent request</option>
+      <option value="moved">Moved / transferred</option>
+      <option value="graduated">Graduated / aged out</option>
+      <option value="other">Other</option>
+    </select>
+  </label>
+  {% endif %}
   <button type="submit" class="{{ button_class|default:'btn btn-secondary btn-sm' }}">{% if make_active %}Restore this {{ program_short|default:'program' }} application{% else %}Make this {{ program_short|default:'program' }} application inactive{% endif %}</button>
 </form>
 {% endif %}

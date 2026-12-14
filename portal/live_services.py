@@ -640,6 +640,8 @@ def family_profile_live(family_slug, unit=None, family_id=None):
                 "unit_name": unit_name,
                 "unit_slug": unit_slug,
                 "location": unit_name,
+                "billing_plan": child.billing_plan,
+                "billing_amount": child.billing_amount,
                 "applications": application_status_rows_for_child(child, child_apps),
             }
         )

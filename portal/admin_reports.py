@@ -231,17 +231,21 @@ def ledger_report_rows(filters=None):
     parents_paid = Decimal("0")
     processing_fees = Decimal("0")
     unit_obj = PortalUnit.objects.filter(slug=unit, is_active=True).first() if unit else None
-    from .processing_fees import backfill_stripe_fee_totals, ledger_paid_totals
+    from .processing_fees import display_ledger_paid_totals
     from .unit_visibility import ledger_entry_visible_to_unit
 
-    backfill_stripe_fee_totals()
+    payments_by_family = {}
     for entry in entries:
         if is_placeholder_unit(entry.family.unit):
             continue
         if unit_obj and not ledger_entry_visible_to_unit(entry, entry.family, unit_obj):
             continue
         amount = entry.amount or Decimal("0")
-        paid, fee, applied = ledger_paid_totals(entry)
+        family_payments = payments_by_family.get(entry.family_id)
+        if family_payments is None:
+            family_payments = list(entry.family.payments.all())
+            payments_by_family[entry.family_id] = family_payments
+        paid, fee, applied = display_ledger_paid_totals(entry, family_payments)
         if entry.entry_type == "charge":
             charges += amount
         elif entry.entry_type in ("payment", "credit", "discount", "refund"):
@@ -295,7 +299,7 @@ def payment_report_rows(filters=None):
     seen_keys = set()
     from django.db.models import Prefetch
 
-    from .processing_fees import backfill_stripe_fee_totals, payment_charged_totals
+    from .processing_fees import payment_charged_totals
 
     payments = PortalPayment.objects.select_related("family", "family__unit").prefetch_related(
         Prefetch("family__children", queryset=PortalChild.objects.filter(is_active=True))
@@ -315,7 +319,6 @@ def payment_report_rows(filters=None):
     if end:
         payments = payments.filter(Q(paid_at__date__lte=end) | Q(paid_at__isnull=True, created_at__date__lte=end))
     payments = list(payments)
-    backfill_stripe_fee_totals(payments)
     for payment in payments:
         if is_placeholder_unit(payment.family.unit):
             continue
@@ -453,6 +456,15 @@ def _is_waiting_for_card(payment):
     return payment.status == PortalPayment.STATUS_PENDING
 
 
+def _effective_bank_status(payment):
+    """Display status from stored settlement fields, without writing them."""
+    if payment.stripe_bank_status:
+        return payment.stripe_bank_status
+    if _is_waiting_for_card(payment):
+        return "waiting_for_card"
+    return ""
+
+
 def _show_unfinished_checkouts(filters):
     """Unfinished card checkouts stay off payment reports unless staff asks."""
     filters = filters or {}
@@ -478,6 +490,7 @@ def _settlement_payment_row(payment):
     else:
         card_status = "Paid"
     payout_id = (payment.stripe_payout_id or "").strip()
+    bank_code = _effective_bank_status(payment)
     return {
         "date": paid_on.isoformat(),
         "child": child,
@@ -490,12 +503,12 @@ def _settlement_payment_row(payment):
         "fee": _money(fee) if fee else "",
         "method": payment.method_label or ("Card" if payment.stripe_session_id else "Recorded"),
         "status": card_status,
-        "bank_status": bank_status_label(payment.stripe_bank_status),
+        "bank_status": bank_status_label(bank_code),
         "bank_date": payment.stripe_bank_date.isoformat() if payment.stripe_bank_date else "—",
         "payout_id": payout_id,
         "payout_descriptor": (payment.stripe_payout_descriptor or "").strip(),
         "payout_amount": _money(payment.stripe_payout_amount) if payment.stripe_payout_amount is not None else "",
-        "payout_status": payment.stripe_bank_status or "",
+        "payout_status": bank_code,
         "payout_sort_date": payment.stripe_bank_date.isoformat() if payment.stripe_bank_date else "",
         "stripe_session_id": (payment.stripe_session_id or "").strip(),
         "stripe_payment_intent_id": (payment.stripe_payment_intent_id or "").strip(),
@@ -550,8 +563,6 @@ def _payout_group_header(key, rows):
 
 
 def stripe_settlement_rows(filters=None):
-    from .stripe_services import refresh_stripe_settlements
-
     filters = filters or {}
     query = (filters.get("q") or "").strip()
     unit = (filters.get("unit") or "").strip()
@@ -568,11 +579,6 @@ def stripe_settlement_rows(filters=None):
         if not is_placeholder_unit(payment.family.unit)
     ]
     stripe_payments = [payment for payment in payments if _is_stripe_card_payment(payment)]
-    refresh_stripe_settlements(stripe_payments)
-    from .processing_fees import backfill_stripe_fee_totals
-
-    backfill_stripe_fee_totals(stripe_payments)
-
     claimed_ids = set()
     for payment in stripe_payments:
         if payment.status == PortalPayment.STATUS_PAID or _payment_already_paid_out(payment):
@@ -606,7 +612,7 @@ def stripe_settlement_rows(filters=None):
             ).lower()
             if query.lower() not in haystack:
                 continue
-        if status_filter and payment.stripe_bank_status != status_filter:
+        if status_filter and _effective_bank_status(payment) != status_filter:
             continue
         identity = _stripe_identity_keys(payment)
         if _is_waiting_for_card(payment):

@@ -554,22 +554,35 @@ def _matching_child_applications(child):
 
 
 @transaction.atomic
-def set_child_active(child, active):
+def set_child_active(child, active, withdrawal_date=None, withdrawal_reason="", note=""):
     """Keep the account; toggle whether this child is on the attending roster.
 
     Making the whole child inactive also marks every matching program
-    application inactive (before-care, after-care, summer). Making the child
-    active again restores those applications so they return to attendance.
+    application inactive (before-care, after-care, summer), archives billing
+    plans, and stops future recurring charges. Making the child active again
+    restores those applications so they return to attendance. Billing is not
+    restored here — use reactivate_child so staff confirm the new start date.
     """
     if child is None:
         raise ValueError("Child not found.")
     wanted = bool(active)
-    child.is_active = wanted
-    child.save(update_fields=["is_active"])
+    if not wanted:
+        from .withdrawal_services import withdraw_child
+
+        return withdraw_child(
+            child,
+            withdrawal_date or timezone.localdate(),
+            withdrawal_reason or "other",
+            note=note,
+        )
+    child.is_active = True
+    child.withdrawn_on = None
+    child.withdrawal_reason = ""
+    child.save(update_fields=["is_active", "withdrawn_on", "withdrawal_reason"])
     for app in _matching_child_applications(child):
-        if app.is_active == wanted:
+        if app.is_active:
             continue
-        app.is_active = wanted
+        app.is_active = True
         app.save(update_fields=["is_active"])
     return child
 
@@ -643,11 +656,23 @@ def switch_child_unit(child, new_unit):
     }
 
 
-def set_application_active(application, active):
-    """Toggle one program application. The child account can stay active."""
+def set_application_active(application, active, withdrawal_date=None, withdrawal_reason="", note=""):
+    """Toggle one program application. The child account can stay active.
+
+    Inactivating a program archives and removes only that program's billing plan.
+    """
     if application is None:
         raise ValueError("Application not found.")
-    application.is_active = bool(active)
+    if not active:
+        from .withdrawal_services import withdraw_program
+
+        return withdraw_program(
+            application,
+            withdrawal_date or timezone.localdate(),
+            withdrawal_reason or "other",
+            note=note,
+        )
+    application.is_active = True
     application.save(update_fields=["is_active"])
     return application
 
@@ -698,6 +723,9 @@ def unsuspend_family(family):
     if family.status == "Suspended":
         family.status = "Active"
     family.save(update_fields=["is_suspended", "suspend_reason", "suspend_note", "suspended_at", "status"])
+    from .withdrawal_services import resume_family_auto_charges
+
+    resume_family_auto_charges(family)
     return family
 
 

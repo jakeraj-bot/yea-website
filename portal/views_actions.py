@@ -662,6 +662,86 @@ def admin_bulk_billing_post(request):
 
 @admin_login_required_post
 @require_POST
+def admin_post_due_plan_charges(request):
+    from django.http import HttpResponseForbidden
+    from django.urls import reverse
+
+    from .ai_assistant import request_is_ai_account
+    from .billing_scheduler import describe_billing_run, execute_scheduled_billing
+
+    redirect_url = reverse("portal_admin_page", kwargs={"page": "member-billing"})
+    if request_is_ai_account(request):
+        return HttpResponseForbidden("The AI assistant cannot post charges.")
+    if not _admin_needs_live(request):
+        return redirect(redirect_url)
+    run = execute_scheduled_billing(trigger="admin")
+    kind, text = describe_billing_run(run)
+    {
+        "error": messages.error,
+        "warning": messages.warning,
+        "success": messages.success,
+        "info": messages.info,
+    }.get(kind, messages.info)(request, text)
+    return redirect(redirect_url)
+
+
+@admin_login_required_post
+@require_POST
+def admin_charge_descriptions_apply(request):
+    from urllib.parse import urlencode
+
+    from django.http import HttpResponseForbidden
+    from django.urls import reverse
+
+    from .ai_assistant import request_is_ai_account
+    from .ledger_description_corrections import apply_description_corrections
+
+    params = {
+        "unit": request.POST.get("unit", ""),
+        "date_from": request.POST.get("date_from", ""),
+        "date_to": request.POST.get("date_to", ""),
+        "cadence": request.POST.get("cadence", ""),
+        "program": request.POST.get("program", ""),
+        "preview": "1",
+    }
+    redirect_url = reverse("portal_admin_page", kwargs={"page": "charge-descriptions"})
+    redirect_url = f"{redirect_url}?{urlencode(params)}"
+    if request_is_ai_account(request):
+        return HttpResponseForbidden("The AI assistant cannot change charge descriptions.")
+    if not _admin_needs_live(request):
+        return redirect(redirect_url)
+    tokens = []
+    for raw_id in request.POST.getlist("entry_id"):
+        token = request.POST.get(f"token_{raw_id}", "")
+        if token:
+            tokens.append(token)
+    if not tokens:
+        messages.error(request, "Select at least one proposed correction.")
+        return redirect(redirect_url)
+    try:
+        result = apply_description_corrections(tokens, request=request)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect(redirect_url)
+    applied = len(result["applied"])
+    skipped = len(result["skipped"])
+    if applied:
+        messages.success(
+            request,
+            f"Updated {applied} charge description(s). Amounts, dates, and balances were not changed.",
+        )
+    if skipped:
+        messages.warning(
+            request,
+            f"{skipped} selected charge(s) were skipped because they changed after preview or were not eligible.",
+        )
+    if not applied and not skipped:
+        messages.info(request, "No descriptions were changed.")
+    return redirect(redirect_url)
+
+
+@admin_login_required_post
+@require_POST
 def admin_staff_edit(request):
     from .admin_services import update_staff_user
 
@@ -2422,7 +2502,38 @@ def family_child_status(request, family_slug):
 
     make_active = request.POST.get("active") == "1"
     try:
-        set_child_active(child, make_active)
+        if make_active:
+            from .withdrawal_services import reactivate_child
+
+            program_key = (request.POST.get("program_key") or "").strip()
+            billing_plan = (request.POST.get("billing_plan") or "").strip()
+            amount = (request.POST.get("billing_amount") or "").strip()
+            next_charge_date = (request.POST.get("next_charge_date") or "").strip()
+            if not billing_plan or not next_charge_date:
+                raise ValueError(
+                    "Reactivation needs the program, rate, billing frequency, and a new billing start date."
+                )
+            reactivate_child(
+                child,
+                program_key=program_key,
+                billing_plan=billing_plan,
+                amount=amount or None,
+                next_charge_date=next_charge_date,
+                charge_weekday=request.POST.get("charge_weekday"),
+                charge_month_day=request.POST.get("charge_month_day"),
+            )
+        else:
+            withdrawal_date = (request.POST.get("withdrawal_date") or "").strip()
+            withdrawal_reason = (request.POST.get("withdrawal_reason") or "").strip()
+            if not withdrawal_date or not withdrawal_reason:
+                raise ValueError("Withdrawal needs an effective date and a reason.")
+            set_child_active(
+                child,
+                False,
+                withdrawal_date=withdrawal_date,
+                withdrawal_reason=withdrawal_reason,
+                note=request.POST.get("withdrawal_note") or "",
+            )
     except ValueError as exc:
         messages.error(request, str(exc))
         return redirect(_portal_next_url(request, _with_family_id(fallback, family)))
@@ -2430,13 +2541,15 @@ def family_child_status(request, family_slug):
     if make_active:
         messages.success(
             request,
-            f"{child.name} is active again. They are back on the Active families list, and their program applications are active too.",
+            f"{child.name} is active again. Confirm the new billing start date on Plans if you need to adjust it. "
+            "No charges were posted for the inactive period.",
         )
         default_next = _with_family_id(fallback, family)
     else:
         messages.success(
             request,
-            f"{child.name} is inactive. Their account stays. All of their program applications are also inactive. Open the Inactive tab to find them, or make them active again here. Parents can still pay and download tax statements.",
+            f"{child.name} is withdrawn. Their account, ledger, receipts, attendance history, and 4Cs contracts stay. "
+            "Recurring billing for withdrawn programs is stopped. Open the Inactive tab to find them.",
         )
         default_next = families_page + "?tab=inactive"
     _log_activity(
@@ -2600,7 +2713,36 @@ def application_program_status(request, app_slug):
 
     make_active = request.POST.get("active") == "1"
     try:
-        set_application_active(app, make_active)
+        if make_active:
+            from portal.withdrawal_services import reactivate_program
+
+            billing_plan = (request.POST.get("billing_plan") or "").strip()
+            amount = (request.POST.get("billing_amount") or "").strip()
+            next_charge_date = (request.POST.get("next_charge_date") or "").strip()
+            if not billing_plan or not next_charge_date:
+                raise ValueError(
+                    "Restoring this program needs the rate, billing frequency, and a new billing start date."
+                )
+            reactivate_program(
+                app,
+                billing_plan=billing_plan,
+                amount=amount or None,
+                next_charge_date=next_charge_date,
+                charge_weekday=request.POST.get("charge_weekday"),
+                charge_month_day=request.POST.get("charge_month_day"),
+            )
+        else:
+            withdrawal_date = (request.POST.get("withdrawal_date") or "").strip()
+            withdrawal_reason = (request.POST.get("withdrawal_reason") or "").strip()
+            if not withdrawal_date or not withdrawal_reason:
+                raise ValueError("Making this program inactive needs an effective date and a reason.")
+            set_application_active(
+                app,
+                False,
+                withdrawal_date=withdrawal_date,
+                withdrawal_reason=withdrawal_reason,
+                note=request.POST.get("withdrawal_note") or "",
+            )
     except ValueError as exc:
         messages.error(request, str(exc))
         return redirect(_portal_next_url(request, fallback))

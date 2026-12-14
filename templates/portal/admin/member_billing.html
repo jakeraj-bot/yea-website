@@ -11,6 +11,16 @@
     <div class="portal-toolbar">
       <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='billing-settings' %}">Member accounts</a>
       <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='billing-permissions' %}">Billing permissions</a>
+      <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='charge-descriptions' %}">Charge descriptions</a>
+    </div>
+
+    <div class="portal-panel card">
+      <h2>Automatic scheduler</h2>
+      {% if scheduler_enabled %}
+      <p class="form-note">Unattended posting is ON. The existing Render web process posts due weekly, biweekly, and monthly plans on a timer — no extra Cron Job. Plans whose next charge date is more than 8 days overdue are skipped until you use Post due charges or <code>python manage.py run_scheduled_plan_charges</code>. Opening this page does not post charges.</p>
+      {% else %}
+      <p class="form-note">Unattended posting is OFF. After deploy: run migrations, then <code>python manage.py run_scheduled_plan_charges --dry-run</code>. Review overdue plans below. Use Post due charges only after that review. Set <code>PORTAL_BILLING_SCHEDULER=1</code> on the existing Render web service to enable unattended posting. Do not add a paid Cron Job.</p>
+      {% endif %}
     </div>
 
     <div class="portal-panel card portal-program-form">
@@ -104,7 +114,11 @@
     {% if scheduled_plan_charges %}
     <div class="portal-panel card">
       <h2>Scheduled automatic charges</h2>
-      <p class="form-note">These child plans post on the date you set. Opening this page also posts any charges that are already due.</p>
+      <p class="form-note">These child plans post on the date you set. The live web process posts weekly (Thursdays for the following service week), biweekly, and monthly charges on a timer using the existing Render service — no extra Cron Job. You can also use Post due charges or <code>python manage.py run_scheduled_plan_charges</code>. Opening this page does not post charges.</p>
+      <form method="post" action="{% if portal_live %}{% url 'portal_admin_post_due_plan_charges' %}{% else %}#{% endif %}" style="margin:0 0 1rem;">
+        {% if portal_live %}{% csrf_token %}{% endif %}
+        <button type="submit" class="btn btn-primary"{% if not portal_live %} disabled{% endif %}>Post due charges</button>
+      </form>
       <div class="portal-table-wrap">
         <table class="portal-table">
           <thead>
@@ -130,6 +144,41 @@
               <td>{{ row.repeat }}</td>
               <td>${{ row.amount }}</td>
               <td><a class="btn btn-secondary btn-sm" href="{% url 'portal_admin_family_plans' family_slug=row.family_slug %}">Edit plan</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if billing_runs %}
+    <div class="portal-panel card">
+      <h2>Automatic billing runs</h2>
+      <p class="form-note">Successful and failed unattended runs. Duplicate posting is blocked across retries, workers, and restarts.</p>
+      <div class="portal-table-wrap">
+        <table class="portal-table">
+          <thead>
+            <tr>
+              <th>Started</th>
+              <th>Trigger</th>
+              <th>Status</th>
+              <th>Posted</th>
+              <th>Skipped</th>
+              <th>Errors</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for run in billing_runs %}
+            <tr>
+              <td>{{ run.started_at }}</td>
+              <td>{% if run.dry_run %}dry-run · {% endif %}{{ run.trigger }}</td>
+              <td>{{ run.status }}</td>
+              <td>{{ run.posted_count }}</td>
+              <td>{{ run.skipped_count }}</td>
+              <td>{{ run.error_count }}</td>
+              <td class="form-note">{{ run.error_text|default:"" }}</td>
             </tr>
             {% endfor %}
           </tbody>

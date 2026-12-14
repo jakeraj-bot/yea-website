@@ -247,6 +247,8 @@ class ApplicationInactiveAttendanceTests(TestCase):
             url,
             {
                 "active": "0",
+                "withdrawal_date": self.today.isoformat(),
+                "withdrawal_reason": "parent_request",
                 "next": reverse("portal_staff_family_detail", kwargs={"family_slug": "jacobs"}),
             },
         )
@@ -274,6 +276,9 @@ class ApplicationInactiveAttendanceTests(TestCase):
             url,
             {
                 "active": "1",
+                "billing_plan": "Weekly",
+                "billing_amount": "20.00",
+                "next_charge_date": self.today.isoformat(),
                 "next": reverse("portal_staff_family_detail", kwargs={"family_slug": "jacobs"}),
             },
         )
@@ -291,6 +296,8 @@ class ApplicationInactiveAttendanceTests(TestCase):
                 "family_id": self.family.pk,
                 "child_id": self.both.pk,
                 "active": "0",
+                "withdrawal_date": self.today.isoformat(),
+                "withdrawal_reason": "parent_request",
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -323,6 +330,9 @@ class ApplicationInactiveAttendanceTests(TestCase):
                 "family_id": self.family.pk,
                 "child_id": self.both.pk,
                 "active": "1",
+                "billing_plan": "Weekly",
+                "billing_amount": "70.00",
+                "next_charge_date": self.today.isoformat(),
             },
         )
         self.assertEqual(restore.status_code, 302)

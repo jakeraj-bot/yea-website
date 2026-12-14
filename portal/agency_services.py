@@ -166,6 +166,9 @@ def update_agency_contract_dates(profile, auth_start, auth_end, child_name=None)
     profile.save(update_fields=["auth_start", "auth_end"])
     sync_contract_weeks(profile)
     refresh_agency_expected_balance(profile)
+    from .billing_services import sync_4cs_billing_plans_from_authorization
+
+    sync_4cs_billing_plans_from_authorization(profile.child)
     return profile
 
 
@@ -609,6 +612,9 @@ def save_agency_member(
 
     sync_contract_weeks(profile, posted_weeks=posted_weeks or [], reset_overrides=reset_week_rates)
     refresh_agency_expected_balance(profile)
+    from .billing_services import sync_4cs_billing_plans_from_authorization
+
+    sync_4cs_billing_plans_from_authorization(child)
     return profile
 
 

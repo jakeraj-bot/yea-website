@@ -349,13 +349,19 @@ def create_setup_checkout_session(request, account):
     return session
 
 
-def confirm_checkout_payment(session_id):
+def confirm_checkout_payment(session_id, family=None, require_family=False):
     if not stripe_configured() or not session_id:
         return None
     if session_id in {"{CHECKOUT_SESSION_ID}", "%7BCHECKOUT_SESSION_ID%7D"}:
         return None
+    if require_family and family is None:
+        return None
     from .models import PortalPayment
     from .parent_services import record_successful_payment
+
+    existing = PortalPayment.objects.filter(stripe_session_id=session_id).select_related("family").first()
+    if existing is not None and family is not None and existing.family_id != family.pk:
+        return None
 
     stripe = _stripe()
     try:
@@ -372,6 +378,8 @@ def confirm_checkout_payment(session_id):
     if not payment:
         payment = PortalPayment.objects.filter(stripe_session_id=session_id).select_related("family").first()
     if not payment:
+        return None
+    if family is not None and payment.family_id != family.pk:
         return None
     if payment.status == PortalPayment.STATUS_PAID:
         return payment

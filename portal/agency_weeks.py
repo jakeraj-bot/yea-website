@@ -115,14 +115,17 @@ def get_program_calendar():
     return PortalProgramCalendar.objects.create()
 
 
-def program_calendar_form(calendar=None, month=None, tab=None):
+def program_calendar_form(calendar=None, month=None, tab=None, persist=True):
     from calendar import Calendar as MonthCalendar
 
     from .attendance_calendar import parse_calendar_month, shift_month
 
     calendar = calendar or get_program_calendar()
-    weeks = sync_program_weeks(calendar)
-    sync_program_months(calendar)
+    if persist:
+        weeks = sync_program_weeks(calendar)
+        sync_program_months(calendar)
+    else:
+        weeks = listed_program_weeks(calendar, persist=False)
     fallback = calendar.program_start or timezone.localdate()
     month_start = parse_calendar_month(month, fallback)
     tab_key = "months" if str(tab or "").strip().lower() == "months" else "weeks"
@@ -261,10 +264,12 @@ def sync_program_weeks(calendar=None):
     return weeks
 
 
-def listed_program_weeks(calendar=None):
+def listed_program_weeks(calendar=None, persist=True):
     calendar = calendar or get_program_calendar()
     if not calendar.weeks.exists():
-        return sync_program_weeks(calendar)
+        if persist:
+            return sync_program_weeks(calendar)
+        return []
     return list(calendar.weeks.order_by("week_start", "pk"))
 
 
@@ -385,6 +390,20 @@ def _match_stored_week(stored, week_start, week_end=None, calendar=None):
     return None
 
 
+def default_month_key_for_span(week_start, week_end):
+    """Default billing month for a program week, before staff overrides.
+
+    Thursday ownership is the school-year rule. A week that crosses New Year
+    is billed in the later year so December is not padded with January days.
+    """
+    if week_start and week_end and week_start.year != week_end.year:
+        return (week_end.year, week_end.month)
+    thursday = thursday_of_program_week(week_start, week_end)
+    if not thursday:
+        return (week_start.year, week_start.month) if week_start else (None, None)
+    return (thursday.year, thursday.month)
+
+
 def default_month_week_map(calendar=None):
     """Thursday-owned billable weeks, keyed by (year, month)."""
     calendar = calendar or get_program_calendar()
@@ -395,8 +414,7 @@ def default_month_week_map(calendar=None):
         number = match.week_number if match else cc_week_number_for_span(
             week_start, week_end, calendar=calendar
         )
-        thursday = thursday_of_program_week(week_start, week_end)
-        key = (thursday.year, thursday.month)
+        key = default_month_key_for_span(week_start, week_end)
         groups.setdefault(key, []).append(
             _week_stub(week_start, week_end, number, pk=getattr(match, "pk", None))
         )
@@ -464,8 +482,7 @@ def month_key_for_span(week_start, week_end, calendar=None):
             row = calendar.months.filter(year=key[0], month=key[1], overridden=True).first()
             if row and number in [int(n) for n in (row.week_numbers or []) if n]:
                 return key
-    thursday = thursday_of_program_week(week_start, week_end)
-    return (thursday.year, thursday.month)
+    return default_month_key_for_span(week_start, week_end)
 
 
 def sync_program_months(calendar=None):
@@ -710,7 +727,7 @@ def monthly_charge_name(month_date, numbers, kind="tuition"):
     phrase = charge_kind_phrase("monthly", kind)
     if not cleaned:
         return f"{month} - {phrase}"
-    return f"{month} - {phrase} - for CC WK {', '.join(cleaned)}"
+    return f"{month} - {phrase} - CC WK {', '.join(cleaned)}"
 
 
 def automatic_charge_name(cadence, kind="tuition", week_numbers=None, month_date=None, week_spans=None):
@@ -731,28 +748,55 @@ def automatic_charge_name(cadence, kind="tuition", week_numbers=None, month_date
     return ""
 
 
+def billing_month_date_for_charge(charge_date):
+    """Calendar month a monthly auto-charge covers.
+
+    A charge posted on the last day of a month bills the next month
+    (November 30 → December). Mid-month posts bill that same month.
+    """
+    if not charge_date:
+        return None
+    anchor = charge_date + timedelta(days=1)
+    return date(anchor.year, anchor.month, 1)
+
+
+def following_service_weeks_for_charge(charge_date, count=1, calendar=None):
+    """Program weeks a Thursday auto-charge covers, from the calendar.
+
+    Regular weekly posts cover the school week after the most recent Thursday
+    (Thursday 12/10 → CC WK 15 starting 12/14). Week numbers come from the
+    configured program calendar, not from adding one to the displayed number.
+    """
+    if not charge_date or count < 1:
+        return []
+    target_monday = week_monday_covered_by_thursday(most_recent_thursday(charge_date))
+    found = []
+    taking = False
+    for week in listed_program_weeks(calendar):
+        week_monday = week.week_start - timedelta(days=week.week_start.weekday())
+        if week_monday >= target_monday:
+            taking = True
+        if taking:
+            found.append(week)
+        if len(found) >= count:
+            break
+    if found:
+        return found
+    current = program_week_for_date(target_monday, calendar)
+    return [current] if current else []
+
+
 def program_weeks_covering_charge(charge_date, cadence="weekly", calendar=None):
     """Program weeks a private-pay auto charge covers (one, two, or the month)."""
     if not charge_date:
         return []
     key = cadence_key(cadence)
     if key == "monthly":
-        return numbered_weeks_for_month(charge_date.year, charge_date.month, calendar=calendar)
-    current = program_week_for_date(charge_date, calendar)
-    if not current:
-        return []
-    if key != "biweekly":
-        return [current]
-    found = []
-    taking = False
-    for week in listed_program_weeks(calendar):
-        if week.week_start == current.week_start:
-            taking = True
-        if taking:
-            found.append(week)
-        if len(found) >= 2:
-            break
-    return found or [current]
+        month_date = billing_month_date_for_charge(charge_date)
+        return numbered_weeks_for_month(month_date.year, month_date.month, calendar=calendar)
+    if key == "biweekly":
+        return following_service_weeks_for_charge(charge_date, count=2, calendar=calendar)
+    return following_service_weeks_for_charge(charge_date, count=1, calendar=calendar)
 
 
 def period_week_spans(weeks, calendar=None):
@@ -815,10 +859,11 @@ def numbered_weeks_for_month(year, month, calendar=None):
     return rows
 
 
-def monthly_charge_details(weekly_rate, charge_date, calendar=None):
-    """Amount, week count, and CC week numbers for the charge month."""
+def monthly_charge_details(weekly_rate, charge_date, calendar=None, kind="tuition"):
+    """Amount, week count, and CC week numbers for the billed month."""
     weekly = weekly_rate if isinstance(weekly_rate, Decimal) else parse_money(weekly_rate)
-    weeks = numbered_weeks_for_month(charge_date.year, charge_date.month, calendar=calendar)
+    month_date = billing_month_date_for_charge(charge_date)
+    weeks = numbered_weeks_for_month(month_date.year, month_date.month, calendar=calendar)
     count = len(weeks)
     numbers = [week.week_number for week in weeks if getattr(week, "week_number", None)]
     amount = (weekly * Decimal(count)).quantize(MONEY)
@@ -827,7 +872,8 @@ def monthly_charge_details(weekly_rate, charge_date, calendar=None):
         "week_count": count,
         "week_numbers": numbers,
         "weeks": weeks,
-        "charge_name": monthly_charge_name(charge_date, numbers, kind="tuition"),
+        "month_date": month_date,
+        "charge_name": monthly_charge_name(month_date, numbers, kind=kind),
     }
 
 
@@ -1022,17 +1068,18 @@ def billable_week_count_for_month(year, month, calendar=None, weeks=None):
 
 
 def monthly_charge_for_date(weekly_rate, charge_date, calendar=None, weeks=None):
-    """Return (amount, week_count) for the month that contains charge_date.
+    """Return (amount, week_count) for the month the charge bills.
 
-    Weeks are owned by the month of their Thursday, so 9/28/2026–10/2/2026
-    counts in October. A month override replaces that default list.
+    Last-day-of-month posts bill the next month. Weeks are owned by Thursday,
+    except a week that crosses New Year, which belongs to January.
     """
     if weeks is None:
         details = monthly_charge_details(weekly_rate, charge_date, calendar=calendar)
         return details["amount"], details["week_count"]
     weekly = weekly_rate if isinstance(weekly_rate, Decimal) else parse_money(weekly_rate)
+    month_date = billing_month_date_for_charge(charge_date)
     count = billable_week_count_for_month(
-        charge_date.year, charge_date.month, calendar=calendar, weeks=weeks
+        month_date.year, month_date.month, calendar=calendar, weeks=weeks
     )
     return (weekly * Decimal(count)).quantize(MONEY), count
 
@@ -1172,6 +1219,76 @@ def _parent_weeks_for_periods(profile, start_from=None):
     return weeks, calendar
 
 
+def _spans_overlap(first, second):
+    if not first or not second:
+        return False
+    return first[0] <= second[1] and second[0] <= first[1]
+
+
+def _choose_weeks_for_service_monday(group, calendar):
+    """Keep split-week renewals; drop overlapping copies of the same days."""
+    if len(group) <= 1:
+        return list(group)
+    spans = [(week, parent_span_for_week(week, calendar)) for week in group]
+    overlap = False
+    for index, (_week, span) in enumerate(spans):
+        for _other, other_span in spans[index + 1 :]:
+            if _spans_overlap(span, other_span):
+                overlap = True
+                break
+        if overlap:
+            break
+    if not overlap:
+        return list(group)
+    posted = [week for week in group if week.parent_posted]
+    if posted:
+        return [posted[0]]
+    monday = group[0].week_start - timedelta(days=group[0].week_start.weekday())
+
+    def _covers_monday(week):
+        profile = week.profile
+        start_ok = profile.auth_start is None or profile.auth_start <= monday
+        end_ok = profile.auth_end is None or profile.auth_end >= monday
+        return start_ok and end_ok
+
+    covering = [week for week in group if _covers_monday(week)]
+    pool = covering or list(group)
+    return [max(pool, key=lambda week: (week.profile.auth_start or date.min, week.pk))]
+
+
+def _dedupe_overlapping_parent_weeks(weeks, calendar):
+    """One copay row per covered service week when authorizations overlap."""
+    by_monday = {}
+    for week in weeks:
+        monday = week.week_start - timedelta(days=week.week_start.weekday())
+        by_monday.setdefault(monday, []).append(week)
+    chosen = []
+    for monday in sorted(by_monday):
+        chosen.extend(_choose_weeks_for_service_monday(by_monday[monday], calendar))
+    return chosen
+
+
+def _parent_weeks_for_child_periods(child, start_from=None):
+    """Billable parent weeks across every authorization on this child."""
+    from .models import PortalAgencyContractWeek
+
+    calendar = get_program_calendar()
+    if not child or not child.pk:
+        return [], calendar
+    weeks = []
+    qs = PortalAgencyContractWeek.objects.filter(profile__child=child).order_by(
+        "week_start", "profile__auth_start", "pk"
+    )
+    for week in qs:
+        if not week_is_parent_billable(week, calendar):
+            continue
+        span = parent_span_for_week(week, calendar)
+        if start_from and not week.parent_posted and span and span[1] < start_from:
+            continue
+        weeks.append(week)
+    return _dedupe_overlapping_parent_weeks(weeks, calendar), calendar
+
+
 def _period_dates(weeks, calendar=None):
     starts = []
     ends = []
@@ -1195,6 +1312,16 @@ def parent_charge_periods(profile, plan, start_from=None):
     are left off.
     """
     weeks, calendar = _parent_weeks_for_periods(profile, start_from=start_from)
+    return _periods_from_week_rows(weeks, plan, calendar)
+
+
+def parent_charge_periods_for_child(child, plan, start_from=None):
+    """Parent copay periods using each week's own authorization amount."""
+    weeks, calendar = _parent_weeks_for_child_periods(child, start_from=start_from)
+    return _periods_from_week_rows(weeks, plan, calendar)
+
+
+def _periods_from_week_rows(weeks, plan, calendar):
     periods = []
     for group in group_weeks_for_cadence(weeks, plan):
         periods.append(
@@ -1231,6 +1358,7 @@ def _parent_period_dict(group, plan, calendar=None, posted=False):
         "week_count": len(group),
         "week_numbers": numbers,
         "week_spans": spans,
+        "month_date": month_date,
         "month_label": month_label,
         "posted": posted,
     }
@@ -1248,6 +1376,17 @@ def _period_from_remaining_weeks(remaining, calendar=None, cadence="weekly"):
 def next_unposted_parent_period(profile, plan):
     calendar = get_program_calendar()
     for period in parent_charge_periods(profile, plan):
+        remaining = [week for week in period["weeks"] if not week.parent_posted]
+        if remaining == period["weeks"]:
+            return period
+        if remaining:
+            return _period_from_remaining_weeks(remaining, calendar, cadence=plan)
+    return None
+
+
+def next_unposted_parent_period_child(child, plan):
+    calendar = get_program_calendar()
+    for period in parent_charge_periods_for_child(child, plan):
         remaining = [week for week in period["weeks"] if not week.parent_posted]
         if remaining == period["weeks"]:
             return period
@@ -1301,6 +1440,25 @@ def parent_period_for_biweekly_from_date(profile, plan, start_from):
     return _period_from_remaining_weeks(weeks[:2], calendar, cadence=plan)
 
 
+def parent_period_for_biweekly_from_date_child(child, plan, start_from):
+    """Bi-weekly copay using each week's own authorization, including transitions."""
+    weeks, calendar = _parent_weeks_for_child_periods(child, start_from=start_from)
+    remaining = [week for week in weeks if not week.parent_posted]
+    if not remaining:
+        return None
+    by_monday = {}
+    for week in remaining:
+        monday = week.week_start - timedelta(days=week.week_start.weekday())
+        by_monday.setdefault(monday, []).append(week)
+    mondays = sorted(by_monday)
+    if not mondays:
+        return None
+    grouped = []
+    for monday in mondays[:2]:
+        grouped.extend(by_monday[monday])
+    return _period_from_remaining_weeks(grouped, calendar, cadence=plan)
+
+
 def next_biweekly_charge_date(current):
     if not current:
         return None
@@ -1311,7 +1469,7 @@ def parent_period_for_weekly_thursday_post(profile, plan, post_date):
     """Next unposted weekly period that Thursday-for-next-week would charge.
 
     Does not back-bill older unposted weeks. If the target week is already
-    posted or missing, returns the next later unposted week.
+    posted or missing, returns the next later unposted week on this contract.
     """
     calendar = get_program_calendar()
     target_monday = week_monday_covered_by_thursday(most_recent_thursday(post_date))
@@ -1325,14 +1483,67 @@ def parent_period_for_weekly_thursday_post(profile, plan, post_date):
     return None
 
 
+def parent_period_for_monthly_from_date_child(child, plan, charge_date):
+    """Monthly copay for the month this charge date is scheduled to bill.
+
+    A November 30 charge bills December. Older unposted months are returned
+    separately so staff can review them instead of substituting them silently.
+    """
+    intended = billing_month_date_for_charge(charge_date)
+    older = []
+    intended_period = None
+    calendar = get_program_calendar()
+    if not intended:
+        return None, older
+    for period in parent_charge_periods_for_child(child, plan):
+        remaining = [week for week in period["weeks"] if not week.parent_posted]
+        if not remaining:
+            continue
+        month_date = period.get("month_date")
+        if month_date is None:
+            continue
+        rebuilt = (
+            period
+            if remaining == period["weeks"]
+            else _period_from_remaining_weeks(remaining, calendar, cadence=plan)
+        )
+        if month_date < intended:
+            older.append(rebuilt)
+        elif month_date == intended and intended_period is None:
+            intended_period = rebuilt
+    return intended_period, older
+
+
+def parent_period_for_weekly_thursday_post_child(child, plan, post_date):
+    """Weekly copay for the service week Thursday covers, across authorizations.
+
+    Uses only weeks whose Monday is the service week being billed so a
+    future-dated contract is not charged early, and split weeks from a
+    mid-week renewal sum each authorization's parent amount.
+    """
+    calendar = get_program_calendar()
+    target_monday = week_monday_covered_by_thursday(most_recent_thursday(post_date))
+    remaining = []
+    weeks, _calendar = _parent_weeks_for_child_periods(child)
+    for week in weeks:
+        if week.parent_posted:
+            continue
+        week_monday = week.week_start - timedelta(days=week.week_start.weekday())
+        if week_monday == target_monday:
+            remaining.append(week)
+    if not remaining:
+        return None
+    return _period_from_remaining_weeks(remaining, calendar, cadence=plan)
+
+
 def typical_parent_period_amount(profile, plan, start_from=None):
+    """Return the first remaining parent period amount, including a $0 copay."""
     periods = parent_charge_periods(profile, plan, start_from=start_from)
-    if not periods:
-        return profile.weekly_copay or ZERO
-    for period in periods:
-        if period["amount"] > 0:
-            return period["amount"]
-    return periods[0]["amount"]
+    if periods:
+        return periods[0]["amount"]
+    if profile.weekly_copay is not None:
+        return Decimal(profile.weekly_copay).quantize(MONEY)
+    return ZERO
 
 
 @transaction.atomic
