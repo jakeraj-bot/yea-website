@@ -3,7 +3,6 @@
 <section class="page-hero portal-hero portal-hero-compact">
   <div class="container">
     <h1>Member billing</h1>
-
   </div>
 </section>
 <section class="page-content">
@@ -14,19 +13,295 @@
       <a class="btn btn-secondary" href="{% url 'portal_admin_page' page='charge-descriptions' %}">Charge descriptions</a>
     </div>
 
+    <nav class="portal-billing-jump" aria-label="Member billing sections">
+      <a class="btn btn-secondary btn-sm" href="#recurring-preview">Recurring preview</a>
+      <a class="btn btn-secondary btn-sm" href="#billing-exceptions">Billing exceptions</a>
+      <a class="btn btn-secondary btn-sm" href="#bulk-charges">Manual bulk charges</a>
+      <a class="btn btn-secondary btn-sm" href="#scheduled-charges">Scheduled plans</a>
+      <a class="btn btn-secondary btn-sm" href="#billing-runs">Billing runs</a>
+      <a class="btn btn-secondary btn-sm" href="#recent-ledger">Recent charges</a>
+    </nav>
+
     <div class="portal-panel card">
       <h2>Automatic scheduler</h2>
       {% if scheduler_enabled %}
       <p class="form-note">Unattended posting is ON. The existing Render web process posts due weekly, biweekly, and monthly plans on a timer — no extra Cron Job. Plans whose next charge date is more than 8 days overdue are skipped until you use Post due charges or <code>python manage.py run_scheduled_plan_charges</code>. Opening this page does not post charges.</p>
       {% else %}
-      <p class="form-note">Unattended posting is OFF. After deploy: run migrations, then <code>python manage.py run_scheduled_plan_charges --dry-run</code>. Review overdue plans below. Use Post due charges only after that review. Set <code>PORTAL_BILLING_SCHEDULER=1</code> on the existing Render web service to enable unattended posting. Do not add a paid Cron Job.</p>
+      <p class="form-note">Unattended posting is OFF. Use the recurring billing preview below (read-only). Review overdue plans and exceptions, then use Post due charges only after that review. Set <code>PORTAL_BILLING_SCHEDULER=1</code> on the existing Render web service to enable unattended posting. Do not add a paid Cron Job.</p>
       {% endif %}
     </div>
 
-    <div class="portal-panel card portal-program-form">
+    <div class="portal-panel card portal-program-form" id="recurring-preview">
+      <h2>Recurring billing preview</h2>
+      <p class="form-note">Administrator-only dry-run of scheduled weekly, biweekly, and monthly billing — private pay, 4Cs copay, mixed funding, primary and additional plans, before-care and after-school, scholarships, discounts, and zero-dollar copays. This is <strong>not</strong> the manual bulk charge preview. It reuses the same calculation as <code>python manage.py run_scheduled_plan_charges --dry-run</code>. Opening or refreshing this preview never posts charges, updates plans, writes billing-run records, or takes a scheduler lock.</p>
+      <form class="portal-form-grid" method="get" action="{% url 'portal_admin_page' page='member-billing' %}#recurring-preview">
+        <div class="form-group">
+          <label for="rb-mode">Preview mode</label>
+          <select id="rb-mode" name="rb_mode" class="portal-select">
+            <option value="command"{% if recurring_filter.mode != 'scheduler' %} selected{% endif %}>Manual due-charge execution</option>
+            <option value="scheduler"{% if recurring_filter.mode == 'scheduler' %} selected{% endif %}>Unattended scheduler</option>
+          </select>
+          <p class="form-note">Manual matches Post due charges (up to 8 periods, no 8-day skip). Scheduler matches unattended posting (one period, skip dates more than 8 days overdue).</p>
+        </div>
+        <div class="form-group">
+          <label for="rb-unit">School</label>
+          <select id="rb-unit" name="rb_unit" class="portal-select">
+            <option value="">All schools</option>
+            {% for unit in units %}
+            <option value="{{ unit.slug }}"{% if recurring_filter.unit == unit.slug %} selected{% endif %}>{{ unit.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="rb-program">Program</label>
+          <select id="rb-program" name="rb_program" class="portal-select">
+            <option value="">All programs</option>
+            {% for key, label in billing_programs %}
+            <option value="{{ key }}"{% if recurring_filter.program == key %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="rb-cadence">Billing frequency</label>
+          <select id="rb-cadence" name="rb_cadence" class="portal-select">
+            <option value="">All</option>
+            <option value="weekly"{% if recurring_filter.cadence == 'weekly' %} selected{% endif %}>Weekly</option>
+            <option value="biweekly"{% if recurring_filter.cadence == 'biweekly' %} selected{% endif %}>Biweekly</option>
+            <option value="monthly"{% if recurring_filter.cadence == 'monthly' %} selected{% endif %}>Monthly</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="rb-type">Billing type</label>
+          <select id="rb-type" name="rb_type" class="portal-select">
+            <option value="">All types</option>
+            <option value="Private pay"{% if recurring_filter.billing_type == 'Private pay' %} selected{% endif %}>Private pay</option>
+            <option value="4Cs copay"{% if recurring_filter.billing_type == '4Cs copay' %} selected{% endif %}>4Cs copay</option>
+            <option value="Scholarship"{% if recurring_filter.billing_type == 'Scholarship' %} selected{% endif %}>Scholarship</option>
+            {% if recurring_preview %}
+            {% for label in recurring_preview.billing_types %}
+            {% if label != 'Private pay' and label != '4Cs copay' and label != 'Scholarship' %}
+            <option value="{{ label }}"{% if recurring_filter.billing_type == label %} selected{% endif %}>{{ label }}</option>
+            {% endif %}
+            {% endfor %}
+            {% endif %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="rb-status">Preview status</label>
+          <select id="rb-status" name="rb_status" class="portal-select">
+            <option value="">All statuses</option>
+            <option value="due"{% if recurring_filter.status == 'due' %} selected{% endif %}>Currently due</option>
+            <option value="future"{% if recurring_filter.status == 'future' %} selected{% endif %}>Future estimate</option>
+            <option value="would_post"{% if recurring_filter.status == 'would_post' %} selected{% endif %}>Would post</option>
+            <option value="zero_copay"{% if recurring_filter.status == 'zero_copay' %} selected{% endif %}>Zero copay</option>
+            <option value="skipped"{% if recurring_filter.status == 'skipped' %} selected{% endif %}>Skipped</option>
+            <option value="review"{% if recurring_filter.status == 'review' %} selected{% endif %}>Needs review</option>
+            <option value="error"{% if recurring_filter.status == 'error' %} selected{% endif %}>Error</option>
+            <option value="duplicate"{% if recurring_filter.status == 'duplicate' %} selected{% endif %}>Duplicate prevented</option>
+          </select>
+        </div>
+        <div class="portal-form-actions portal-form-full">
+          <input type="hidden" name="recurring" value="1">
+          {% if show_billing_exceptions %}<input type="hidden" name="exceptions" value="1">{% endif %}
+          {% if exception_filter.unit %}<input type="hidden" name="ex_unit" value="{{ exception_filter.unit }}">{% endif %}
+          {% if exception_filter.kind %}<input type="hidden" name="ex_kind" value="{{ exception_filter.kind }}">{% endif %}
+          <button type="submit" class="btn btn-secondary">Preview recurring billing</button>
+        </div>
+      </form>
+
+      {% if show_recurring_preview and recurring_preview %}
+      <div class="portal-rb-results">
+        <p class="form-note"><strong>{{ recurring_preview.mode_label }}</strong> — {{ recurring_preview.mode_note }} Results are read-only.</p>
+        <div class="portal-stat-row portal-stat-row--colorful">
+          <div class="portal-stat"><span class="portal-stat-label">Eligible to post</span><strong class="portal-stat-value">${{ recurring_preview.totals.posting_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Future estimates</span><strong class="portal-stat-value">${{ recurring_preview.totals.future_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Needs review</span><strong class="portal-stat-value">${{ recurring_preview.totals.review_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Weekly posting</span><strong class="portal-stat-value">{{ recurring_preview.totals.weekly_count }} · ${{ recurring_preview.totals.weekly_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Biweekly posting</span><strong class="portal-stat-value">{{ recurring_preview.totals.biweekly_count }} · ${{ recurring_preview.totals.biweekly_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Monthly posting</span><strong class="portal-stat-value">{{ recurring_preview.totals.monthly_count }} · ${{ recurring_preview.totals.monthly_amount }}</strong></div>
+        </div>
+        <p class="form-note">Eligible to post is the net this mode would write today ({{ recurring_preview.totals.posting_period_count }} period(s) · {{ recurring_preview.totals.posting_member_count }} member(s) · {{ recurring_preview.totals.posting_plan_count }} plan(s)). Review ${{ recurring_preview.totals.review_amount }}, skipped ${{ recurring_preview.totals.skipped_amount }}, duplicate-prevented ${{ recurring_preview.totals.duplicate_amount }}, errors ${{ recurring_preview.totals.error_amount }}, and zero-copay ${{ recurring_preview.totals.zero_copay_amount }} are listed separately and are not included in that posting total. Future estimates may change before their scheduled dates. {{ recurring_preview.totals.period_count }} period row(s) · {{ recurring_preview.totals.member_count }} unique member(s) · {{ recurring_preview.totals.plan_count }} unique plan(s). Would post {{ recurring_preview.would_post_count }} · zero copay {{ recurring_preview.zero_copay_count }} · skipped {{ recurring_preview.skipped_count }} · review {{ recurring_preview.review_count }} · errors {{ recurring_preview.error_count }} · duplicate-prevented {{ recurring_preview.duplicate_count }}. Showing {{ recurring_preview.page.start_index }}–{{ recurring_preview.page.end_index }} of {{ recurring_preview.page.total }} (page {{ recurring_preview.page.page }} of {{ recurring_preview.page.pages }}). Nothing is truncated silently.</p>
+        <div class="portal-table-wrap">
+          <table class="portal-table portal-table--compact">
+            <thead>
+              <tr>
+                <th>Due</th>
+                <th>Family / member</th>
+                <th>School</th>
+                <th>Program</th>
+                <th>Type</th>
+                <th>Frequency</th>
+                <th>Next date</th>
+                <th>Service period</th>
+                <th>Original</th>
+                <th>Discount</th>
+                <th>4Cs copay</th>
+                <th>Proposed</th>
+                <th>Duplicate</th>
+                <th>Review / reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in recurring_preview.rows %}
+              <tr class="portal-rb-row portal-rb-row--{{ row.status }} portal-rb-row--{{ row.due_kind }}">
+                <td>
+                  <span class="portal-status {% if row.due_kind == 'due' %}portal-status-past-due{% else %}portal-status-upcoming{% endif %}">{{ row.due_label }}</span>
+                  {% if row.is_estimate %}<p class="form-note">May change before posting</p>{% endif %}
+                </td>
+                <td>
+                  {{ row.family }}<br>
+                  <strong>{{ row.child }}</strong><br>
+                  <span class="form-note">{{ row.plan_role_label }}</span>
+                  {% if row.family_slug %}
+                  <br><a class="btn btn-secondary btn-sm" href="{% url 'portal_admin_family_plans' family_slug=row.family_slug %}">Plan</a>
+                  {% endif %}
+                </td>
+                <td>{{ row.school|default:row.unit|default:"—" }}</td>
+                <td>{{ row.program_label }}</td>
+                <td>{{ row.billing_type }}</td>
+                <td>{{ row.cadence_label }}</td>
+                <td>{{ row.next_charge_date|default:"—" }}</td>
+                <td>{{ row.service_period|default:row.description|default:"—" }}</td>
+                <td class="portal-cell-amount">{% if row.original_amount %}${{ row.original_amount }}{% else %}—{% endif %}</td>
+                <td class="portal-cell-amount">{% if row.discount %}${{ row.discount }}{% else %}—{% endif %}</td>
+                <td class="portal-cell-amount">{% if row.copay %}${{ row.copay }}{% else %}—{% endif %}</td>
+                <td class="portal-cell-amount">{% if row.final_amount %}${{ row.final_amount }}{% else %}—{% endif %}</td>
+                <td>{{ row.duplicate_label }}</td>
+                <td>
+                  <span class="portal-status {% if row.status == 'error' or row.status == 'review' %}portal-status-past-due{% elif row.status == 'zero_copay' %}portal-status-upcoming{% elif row.status == 'would_post' %}portal-status-current{% else %}portal-status-ended{% endif %}">{{ row.status_label }}</span>
+                  {% if row.reason %}<p class="form-note">{{ row.reason }}</p>{% endif %}
+                </td>
+              </tr>
+              {% empty %}
+              <tr>
+                <td colspan="14">No recurring charges match these filters. That can be correct when nothing is due and no future plans are scheduled.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if recurring_preview.page.pages > 1 %}
+        <nav class="portal-families-pagination" aria-label="Recurring preview pages">
+          {% if recurring_preview.page.has_previous %}
+          <a class="btn btn-secondary btn-sm" href="?{% if keep_query %}{{ keep_query }}&amp;{% endif %}rb_page={{ recurring_preview.page.previous_page }}#recurring-preview">Previous</a>
+          {% endif %}
+          <span class="portal-families-page-label">Page {{ recurring_preview.page.page }} of {{ recurring_preview.page.pages }}</span>
+          {% if recurring_preview.page.has_next %}
+          <a class="btn btn-secondary btn-sm" href="?{% if keep_query %}{{ keep_query }}&amp;{% endif %}rb_page={{ recurring_preview.page.next_page }}#recurring-preview">Next</a>
+          {% endif %}
+        </nav>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="portal-panel card portal-program-form" id="billing-exceptions">
+      <h2>Billing exceptions</h2>
+      <p class="form-note">Read-only review of configurations that may need attention. A $0.00 4Cs copay is listed as legitimate when the current authorization says so — attending without a parent charge is not automatically an error. Suspended and withdrawn members are shown as excluded, not as missing plans. This view does not change any records.</p>
+      <form class="portal-form-grid" method="get" action="{% url 'portal_admin_page' page='member-billing' %}#billing-exceptions">
+        <div class="form-group">
+          <label for="ex-unit">School</label>
+          <select id="ex-unit" name="ex_unit" class="portal-select">
+            <option value="">All schools</option>
+            {% for unit in units %}
+            <option value="{{ unit.slug }}"{% if exception_filter.unit == unit.slug %} selected{% endif %}>{{ unit.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="ex-kind">Exception type</label>
+          <select id="ex-kind" name="ex_kind" class="portal-select">
+            <option value="">All</option>
+            <option value="no_plan"{% if exception_filter.kind == 'no_plan' %} selected{% endif %}>No appropriate billing plan</option>
+            <option value="auto_off"{% if exception_filter.kind == 'auto_off' %} selected{% endif %}>Automatic billing not configured</option>
+            <option value="missing_next_date"{% if exception_filter.kind == 'missing_next_date' %} selected{% endif %}>Missing next charge date</option>
+            <option value="overdue"{% if exception_filter.kind == 'overdue' %} selected{% endif %}>Overdue billing plan</option>
+            <option value="missing_4cs_auth"{% if exception_filter.kind == 'missing_4cs_auth' %} selected{% endif %}>Missing 4Cs authorization</option>
+            <option value="expired_4cs_auth"{% if exception_filter.kind == 'expired_4cs_auth' %} selected{% endif %}>Expired 4Cs authorization</option>
+            <option value="zero_copay"{% if exception_filter.kind == 'zero_copay' %} selected{% endif %}>Legitimate zero-dollar copay</option>
+            <option value="auth_plan_mismatch"{% if exception_filter.kind == 'auth_plan_mismatch' %} selected{% endif %}>4Cs authorization vs plan</option>
+            <option value="excluded_suspended"{% if exception_filter.kind == 'excluded_suspended' %} selected{% endif %}>Suspended — excluded</option>
+            <option value="program_no_plan"{% if exception_filter.kind == 'program_no_plan' %} selected{% endif %}>Active program has no billing plan</option>
+            <option value="excluded_withdrawn"{% if exception_filter.kind == 'excluded_withdrawn' %} selected{% endif %}>Withdrawn — excluded</option>
+          </select>
+        </div>
+        <div class="portal-form-actions portal-form-full">
+          <input type="hidden" name="exceptions" value="1">
+          {% if show_recurring_preview %}<input type="hidden" name="recurring" value="1">{% endif %}
+          {% if recurring_filter.mode %}<input type="hidden" name="rb_mode" value="{{ recurring_filter.mode }}">{% endif %}
+          {% if recurring_filter.unit %}<input type="hidden" name="rb_unit" value="{{ recurring_filter.unit }}">{% endif %}
+          {% if recurring_filter.program %}<input type="hidden" name="rb_program" value="{{ recurring_filter.program }}">{% endif %}
+          {% if recurring_filter.cadence %}<input type="hidden" name="rb_cadence" value="{{ recurring_filter.cadence }}">{% endif %}
+          {% if recurring_filter.billing_type %}<input type="hidden" name="rb_type" value="{{ recurring_filter.billing_type }}">{% endif %}
+          {% if recurring_filter.status %}<input type="hidden" name="rb_status" value="{{ recurring_filter.status }}">{% endif %}
+          <button type="submit" class="btn btn-secondary">Review billing exceptions</button>
+        </div>
+      </form>
+
+      {% if show_billing_exceptions and billing_exceptions %}
+      <p class="form-note">{{ billing_exceptions.attention_count }} item(s) need attention · {{ billing_exceptions.zero_copay_count }} legitimate zero copay · {{ billing_exceptions.excluded_count }} excluded. Showing {{ billing_exceptions.page.start_index }}–{{ billing_exceptions.page.end_index }} of {{ billing_exceptions.page.total }}.</p>
+      <div class="portal-table-wrap">
+        <table class="portal-table portal-table--compact">
+          <thead>
+            <tr>
+              <th>Exception</th>
+              <th>Family / member</th>
+              <th>School</th>
+              <th>Program</th>
+              <th>Type</th>
+              <th>Plan amount</th>
+              <th>Current copay</th>
+              <th>Next date</th>
+              <th>Auto</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in billing_exceptions.rows %}
+            <tr>
+              <td><span class="portal-status {% if row.severity == 'error' %}portal-status-past-due{% elif row.severity == 'info' %}portal-status-upcoming{% else %}portal-status-under-review{% endif %}">{{ row.kind_label }}</span></td>
+              <td>
+                {{ row.family }}<br>
+                <strong>{{ row.child }}</strong>
+                {% if row.family_slug %}
+                <br><a class="btn btn-secondary btn-sm" href="{% url 'portal_admin_family_plans' family_slug=row.family_slug %}">Plan</a>
+                {% endif %}
+              </td>
+              <td>{{ row.school|default:row.unit|default:"—" }}</td>
+              <td>{{ row.program }}</td>
+              <td>{{ row.billing_type }}</td>
+              <td class="portal-cell-amount">{% if row.amount %}${{ row.amount }}{% else %}—{% endif %}</td>
+              <td class="portal-cell-amount">{% if row.copay %}${{ row.copay }}{% else %}—{% endif %}</td>
+              <td>{{ row.next_charge_date|default:"—" }}</td>
+              <td>{{ row.auto_charge }}</td>
+              <td>{{ row.reason }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="10">No billing exceptions for these filters.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if billing_exceptions.page.pages > 1 %}
+      <nav class="portal-families-pagination" aria-label="Billing exception pages">
+        {% if billing_exceptions.page.has_previous %}
+        <a class="btn btn-secondary btn-sm" href="?{% if keep_query %}{{ keep_query }}&amp;{% endif %}ex_page={{ billing_exceptions.page.previous_page }}#billing-exceptions">Previous</a>
+        {% endif %}
+        <span class="portal-families-page-label">Page {{ billing_exceptions.page.page }} of {{ billing_exceptions.page.pages }}</span>
+        {% if billing_exceptions.page.has_next %}
+        <a class="btn btn-secondary btn-sm" href="?{% if keep_query %}{{ keep_query }}&amp;{% endif %}ex_page={{ billing_exceptions.page.next_page }}#billing-exceptions">Next</a>
+        {% endif %}
+      </nav>
+      {% endif %}
+      {% endif %}
+    </div>
+
+    <div class="portal-panel card portal-program-form" id="bulk-charges">
       <h2>Post bulk charges</h2>
-      <p class="form-note">Preview matching members first, then post. Amounts come from each child’s billing plan (weekly tuition) or 4Cs agency profile (copay).</p>
-      <form class="portal-form-grid" method="get" action="{% url 'portal_admin_page' page='member-billing' %}">
+      <p class="form-note">Manual one-time posting of weekly private-pay tuition, weekly 4Cs copay, or a custom amount. This is <strong>not</strong> the scheduled recurring billing preview above. Preview matching members first, then post. Amounts come from each child’s billing plan (weekly tuition) or 4Cs agency profile (copay).</p>
+      <form class="portal-form-grid" method="get" action="{% url 'portal_admin_page' page='member-billing' %}#bulk-charges">
         <div class="form-group">
           <label for="bulk-unit">Unit</label>
           <select id="bulk-unit" name="unit" class="portal-select">
@@ -111,16 +386,15 @@
       {% endif %}
     </div>
 
-    {% if scheduled_plan_charges %}
-    <div class="portal-panel card">
+    <div class="portal-panel card" id="scheduled-charges">
       <h2>Scheduled automatic charges</h2>
-      <p class="form-note">These child plans post on the date you set. The live web process posts weekly (Thursdays for the following service week), biweekly, and monthly charges on a timer using the existing Render service — no extra Cron Job. You can also use Post due charges or <code>python manage.py run_scheduled_plan_charges</code>. Opening this page does not post charges.</p>
-      <form method="post" action="{% if portal_live %}{% url 'portal_admin_post_due_plan_charges' %}{% else %}#{% endif %}" style="margin:0 0 1rem;">
+      <p class="form-note">Configured child plans and their next charge dates. This list is not the dry-run above. Post due charges writes ledger entries and advances next dates — confirm before you use it. Opening this page does not post charges.</p>
+      <form method="post" action="{% if portal_live %}{% url 'portal_admin_post_due_plan_charges' %}{% else %}#{% endif %}" class="portal-post-due-form" style="margin:0 0 1rem;" onsubmit="return confirm('Post all due recurring charges now? This is not a preview. It writes ledger entries, updates next charge dates, and records a billing run. Continue only after you have reviewed the recurring billing preview.');">
         {% if portal_live %}{% csrf_token %}{% endif %}
         <button type="submit" class="btn btn-primary"{% if not portal_live %} disabled{% endif %}>Post due charges</button>
       </form>
       <div class="portal-table-wrap">
-        <table class="portal-table">
+        <table class="portal-table portal-table--compact">
           <thead>
             <tr>
               <th>Next date</th>
@@ -145,15 +419,31 @@
               <td>${{ row.amount }}</td>
               <td><a class="btn btn-secondary btn-sm" href="{% url 'portal_admin_family_plans' family_slug=row.family_slug %}">Edit plan</a></td>
             </tr>
+            {% empty %}
+            <tr>
+              <td colspan="8">No automatic plans are currently scheduled.</td>
+            </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+      {% if scheduled_plan_page and scheduled_plan_page.pages > 1 %}
+      <nav class="portal-families-pagination" aria-label="Scheduled plan pages">
+        {% if scheduled_plan_page.has_previous %}
+        <a class="btn btn-secondary btn-sm" href="?{% if keep_query %}{{ keep_query }}&amp;{% endif %}sched_page={{ scheduled_plan_page.previous_page }}#scheduled-charges">Previous</a>
+        {% endif %}
+        <span class="portal-families-page-label">Showing {{ scheduled_plan_page.start_index }}–{{ scheduled_plan_page.end_index }} of {{ scheduled_plan_page.total }} · page {{ scheduled_plan_page.page }} of {{ scheduled_plan_page.pages }}</span>
+        {% if scheduled_plan_page.has_next %}
+        <a class="btn btn-secondary btn-sm" href="?{% if keep_query %}{{ keep_query }}&amp;{% endif %}sched_page={{ scheduled_plan_page.next_page }}#scheduled-charges">Next</a>
+        {% endif %}
+      </nav>
+      {% elif scheduled_plan_page %}
+      <p class="form-note">Showing {{ scheduled_plan_page.total }} scheduled plan(s). Nothing is limited to 50 records.</p>
+      {% endif %}
     </div>
-    {% endif %}
 
     {% if billing_runs %}
-    <div class="portal-panel card">
+    <div class="portal-panel card" id="billing-runs">
       <h2>Automatic billing runs</h2>
       <p class="form-note">Successful and failed unattended runs. Duplicate posting is blocked across retries, workers, and restarts.</p>
       <div class="portal-table-wrap">
@@ -187,7 +477,7 @@
     </div>
     {% endif %}
 
-    <div class="portal-panel card">
+    <div class="portal-panel card" id="recent-ledger">
       <h2>Recent charges &amp; payments</h2>
       <p class="form-note">Open a family to add charges, credits, payments, or delete entries.</p>
       <div class="portal-table-wrap">

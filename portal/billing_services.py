@@ -2285,6 +2285,7 @@ def _uses_4cs_for(child, target):
 
 def _older_unposted_review_row(child, target, period):
     return _charge_result_row(
+        **_identity_kwargs(child, target),
         family=child.family.name,
         child=child.name,
         program=_plan_program_label(_label_source(child, target)),
@@ -2315,6 +2316,7 @@ def _4cs_period_row(child, target, period, profile, status, posting_date):
         )
     ) or _plan_program_label(labeled)
     base = {
+        **_identity_kwargs(child, target),
         "family": child.family.name,
         "child": child.name,
         "program": program,
@@ -2442,6 +2444,8 @@ def _walk_due_periods(child, target, today, max_periods, persist=False):
             _advance_regular_preview(state, preview, posting_date)
         items.append(preview)
         periods += 1
+    for item in items:
+        attach_charge_identity(item, child, target)
     return items
 
 
@@ -2486,6 +2490,32 @@ def plan_program_is_billable(plan):
     return any(app.is_active for app in apps)
 
 
+def _plan_identity_pk(child, target=None):
+    plan = _plan_row_of(target) if target is not None else None
+    if plan is None and isinstance(target, PortalChildBillingPlan):
+        plan = target
+    if plan is None and child is not None:
+        plan = primary_billing_plan(child)
+    return getattr(plan, "pk", None)
+
+
+def _identity_kwargs(child, target=None):
+    """Stable database ids for preview/execution rows. Names stay for display."""
+    family = getattr(child, "family", None) if child is not None else None
+    return {
+        "family_id": getattr(family, "pk", None),
+        "child_id": getattr(child, "pk", None),
+        "plan_id": _plan_identity_pk(child, target),
+    }
+
+
+def attach_charge_identity(item, child, target=None):
+    for key, value in _identity_kwargs(child, target).items():
+        if value is not None:
+            item[key] = value
+    return item
+
+
 def _charge_result_row(**kwargs):
     amount = kwargs.get("amount")
     discount = kwargs.get("discount")
@@ -2493,6 +2523,9 @@ def _charge_result_row(**kwargs):
     return {
         "family": kwargs.get("family") or "",
         "child": kwargs.get("child") or "",
+        "family_id": kwargs.get("family_id"),
+        "child_id": kwargs.get("child_id"),
+        "plan_id": kwargs.get("plan_id"),
         "program": kwargs.get("program") or "",
         "plan": kwargs.get("plan") or "",
         "cadence": kwargs.get("cadence") or "",
@@ -2536,6 +2569,7 @@ def _preview_regular_plan_charge(child, target, today):
         infer_program_key(getattr(labeled, "description", ""), program_key=getattr(labeled, "program_key", ""))
     ) or _plan_program_label(labeled)
     base = {
+        **_identity_kwargs(child, target),
         "family": child.family.name,
         "child": child.name,
         "program": program,
@@ -2624,6 +2658,14 @@ def _preview_4cs_plan_charge(child, target, today):
     return _4cs_period_row(child, target, period, profile, status, scheduled)
 
 
+def preview_plan_charge(child, target, today=None):
+    """Read-only preview of the next period for one child or extra plan."""
+    today = today or timezone.localdate()
+    if _uses_4cs_for(child, target):
+        return _preview_4cs_plan_charge(child, target, today)
+    return _preview_regular_plan_charge(child, target, today)
+
+
 def preview_due_plan_charges(today=None, child=None, source="command"):
     """Structured dry-run of primary and extra plans. Does not write.
 
@@ -2638,6 +2680,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
         if primary and not plan_program_is_billable(primary):
             items.append(
                 _charge_result_row(
+                    **_identity_kwargs(due_child, primary),
                     family=due_child.family.name,
                     child=due_child.name,
                     plan=due_child.billing_plan,
@@ -2648,11 +2691,15 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
             continue
         if _due_date_is_stale(due_child.next_charge_date, today, stale_days):
             items.append(
-                _stale_due_row(
-                    family=due_child.family.name,
-                    child=due_child.name,
-                    plan=due_child.billing_plan,
-                    program=_plan_program_label(primary or due_child),
+                attach_charge_identity(
+                    _stale_due_row(
+                        family=due_child.family.name,
+                        child=due_child.name,
+                        plan=due_child.billing_plan,
+                        program=_plan_program_label(primary or due_child),
+                    ),
+                    due_child,
+                    primary,
                 )
             )
             continue
@@ -2665,6 +2712,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
 
             items.append(
                 _charge_result_row(
+                    **_identity_kwargs(due_child, primary),
                     family=due_child.family.name,
                     child=due_child.name,
                     plan=due_child.billing_plan,
@@ -2677,6 +2725,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
         if not plan_program_is_billable(extra_plan):
             items.append(
                 _charge_result_row(
+                    **_identity_kwargs(extra_plan.child, extra_plan),
                     family=extra_plan.child.family.name,
                     child=extra_plan.child.name,
                     program=_plan_program_label(extra_plan),
@@ -2688,11 +2737,15 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
             continue
         if _due_date_is_stale(extra_plan.next_charge_date, today, stale_days):
             items.append(
-                _stale_due_row(
-                    family=extra_plan.child.family.name,
-                    child=extra_plan.child.name,
-                    plan=extra_plan.billing_plan,
-                    program=_plan_program_label(extra_plan),
+                attach_charge_identity(
+                    _stale_due_row(
+                        family=extra_plan.child.family.name,
+                        child=extra_plan.child.name,
+                        plan=extra_plan.billing_plan,
+                        program=_plan_program_label(extra_plan),
+                    ),
+                    extra_plan.child,
+                    extra_plan,
                 )
             )
             continue
@@ -2707,6 +2760,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
 
             items.append(
                 _charge_result_row(
+                    **_identity_kwargs(extra_plan.child, extra_plan),
                     family=extra_plan.child.family.name,
                     child=extra_plan.child.name,
                     program=_plan_program_label(extra_plan),
@@ -3035,7 +3089,7 @@ def _scheduled_row(child, plan_label, repeat, amount, next_charge_date, descript
     }
 
 
-def get_scheduled_plan_charges(limit=50):
+def get_scheduled_plan_charges(limit=None):
     children = (
         PortalChild.objects.select_related("family", "family__unit")
         .filter(
@@ -3046,8 +3100,10 @@ def get_scheduled_plan_charges(limit=50):
             family__status="Active",
             family__is_suspended=False,
         )
-        .order_by("next_charge_date", "family__name", "name")[:limit]
+        .order_by("next_charge_date", "family__name", "name")
     )
+    if limit:
+        children = children[:limit]
     rows = []
     for child in children:
         primary = primary_billing_plan(child)
@@ -3072,8 +3128,10 @@ def get_scheduled_plan_charges(limit=50):
             child__family__is_suspended=False,
             sort_order__gt=1,
         )
-        .order_by("next_charge_date", "child__family__name", "child__name")[:limit]
+        .order_by("next_charge_date", "child__family__name", "child__name")
     )
+    if limit:
+        extras = extras[:limit]
     for plan in extras:
         rows.append(
             _scheduled_row(
@@ -3086,7 +3144,9 @@ def get_scheduled_plan_charges(limit=50):
             )
         )
     rows.sort(key=lambda row: (row["next_charge_date"] or "", row["family_name"], row["child_name"], row["plan"]))
-    return rows[:limit]
+    if limit:
+        return rows[:limit]
+    return rows
 
 
 @transaction.atomic

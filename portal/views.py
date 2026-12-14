@@ -5055,17 +5055,56 @@ def admin_page(request, page):
         custom_amount = request.GET.get("custom_amount", "")
         custom_description = request.GET.get("custom_description", "")
         show_preview = request.GET.get("preview") == "1"
+        show_recurring_preview = request.GET.get("recurring") == "1"
+        show_billing_exceptions = request.GET.get("exceptions") == "1"
+        recurring_filter = {
+            "mode": request.GET.get("rb_mode", "command"),
+            "unit": request.GET.get("rb_unit", ""),
+            "program": request.GET.get("rb_program", ""),
+            "cadence": request.GET.get("rb_cadence", ""),
+            "billing_type": request.GET.get("rb_type", ""),
+            "status": request.GET.get("rb_status", ""),
+        }
+        exception_filter = {
+            "unit": request.GET.get("ex_unit", ""),
+            "kind": request.GET.get("ex_kind", ""),
+        }
+        context["page_guide_key"] = "admin-member-billing"
+        from .page_guides import page_guide_from_context
+
+        context["page_guide"] = page_guide_from_context(context)
+        context["recurring_filter"] = recurring_filter
+        context["exception_filter"] = exception_filter
+        context["show_recurring_preview"] = show_recurring_preview
+        context["show_billing_exceptions"] = show_billing_exceptions
+        context["recurring_preview"] = None
+        context["billing_exceptions"] = None
+        context["scheduled_plan_page"] = None
+        from .billing_programs import PROGRAM_KEY_CHOICES
+
+        context["billing_programs"] = PROGRAM_KEY_CHOICES
         if context.get("portal_live"):
             from .admin_services import get_units_live
-            from .billing_scheduler import recent_billing_runs
+            from .billing_preview import (
+                build_billing_exceptions,
+                build_recurring_billing_preview,
+                paginate_rows,
+                parse_preview_mode,
+                querystring,
+            )
+            from .billing_scheduler import recent_billing_runs, scheduler_enabled
             from .billing_services import (
                 build_bulk_charge_preview,
+                default_entry_date,
                 get_org_ledger_live,
                 get_scheduled_plan_charges,
             )
 
             context["units"] = get_units_live()
-            context["scheduled_plan_charges"] = get_scheduled_plan_charges()
+            scheduled_rows = get_scheduled_plan_charges()
+            scheduled_page = paginate_rows(scheduled_rows, request.GET.get("sched_page"))
+            context["scheduled_plan_charges"] = scheduled_page["rows"]
+            context["scheduled_plan_page"] = scheduled_page
             context["billing_runs"] = recent_billing_runs()
             context["bulk_filter"] = {
                 "unit": unit_slug,
@@ -5087,12 +5126,53 @@ def admin_page(request, page):
             )
             context["ledger_entries"] = get_org_ledger_live(unit_slug=unit_slug or None)
             context["show_bulk_preview"] = show_preview
-            from .billing_services import default_entry_date
-
             context["today"] = default_entry_date().isoformat()
-            from .billing_scheduler import scheduler_enabled
-
             context["scheduler_enabled"] = scheduler_enabled()
+            if show_recurring_preview:
+                context["recurring_preview"] = build_recurring_billing_preview(
+                    mode=parse_preview_mode(recurring_filter["mode"]),
+                    filters={
+                        "unit": recurring_filter["unit"],
+                        "program": recurring_filter["program"],
+                        "cadence": recurring_filter["cadence"],
+                        "billing_type": recurring_filter["billing_type"],
+                        "status": recurring_filter["status"],
+                    },
+                    page=request.GET.get("rb_page"),
+                )
+            if show_billing_exceptions:
+                context["billing_exceptions"] = build_billing_exceptions(
+                    filters={
+                        "unit": exception_filter["unit"],
+                        "kind": exception_filter["kind"],
+                    },
+                    page=request.GET.get("ex_page"),
+                )
+            context["recurring_query"] = querystring(
+                {
+                    "recurring": "1",
+                    "rb_mode": recurring_filter["mode"],
+                    "rb_unit": recurring_filter["unit"],
+                    "rb_program": recurring_filter["program"],
+                    "rb_cadence": recurring_filter["cadence"],
+                    "rb_type": recurring_filter["billing_type"],
+                    "rb_status": recurring_filter["status"],
+                }
+            )
+            context["exception_query"] = querystring(
+                {
+                    "exceptions": "1",
+                    "ex_unit": exception_filter["unit"],
+                    "ex_kind": exception_filter["kind"],
+                }
+            )
+            context["keep_query"] = querystring(
+                {
+                    key: request.GET.get(key)
+                    for key in request.GET
+                    if key not in {"rb_page", "ex_page", "sched_page"}
+                }
+            )
         else:
             context["units"] = UNITS
             context["bulk_filter"] = {"unit": "", "mode": "weekly_tuition", "billing_type": "", "custom_amount": "", "custom_description": ""}
@@ -5103,6 +5183,9 @@ def admin_page(request, page):
             context["billing_runs"] = []
             context["today"] = date.today().isoformat()
             context["scheduler_enabled"] = False
+            context["recurring_query"] = ""
+            context["exception_query"] = ""
+            context["keep_query"] = ""
     if page == "charge-descriptions":
         from .ai_assistant import request_is_ai_account
         from .billing_programs import PROGRAM_KEY_CHOICES
