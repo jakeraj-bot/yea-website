@@ -2624,6 +2624,14 @@ def _preview_4cs_plan_charge(child, target, today):
     return _4cs_period_row(child, target, period, profile, status, scheduled)
 
 
+def preview_plan_charge(child, target, today=None):
+    """Read-only preview of the next period for one child or extra plan."""
+    today = today or timezone.localdate()
+    if _uses_4cs_for(child, target):
+        return _preview_4cs_plan_charge(child, target, today)
+    return _preview_regular_plan_charge(child, target, today)
+
+
 def preview_due_plan_charges(today=None, child=None, source="command"):
     """Structured dry-run of primary and extra plans. Does not write.
 
@@ -3035,7 +3043,7 @@ def _scheduled_row(child, plan_label, repeat, amount, next_charge_date, descript
     }
 
 
-def get_scheduled_plan_charges(limit=50):
+def get_scheduled_plan_charges(limit=None):
     children = (
         PortalChild.objects.select_related("family", "family__unit")
         .filter(
@@ -3046,8 +3054,10 @@ def get_scheduled_plan_charges(limit=50):
             family__status="Active",
             family__is_suspended=False,
         )
-        .order_by("next_charge_date", "family__name", "name")[:limit]
+        .order_by("next_charge_date", "family__name", "name")
     )
+    if limit:
+        children = children[:limit]
     rows = []
     for child in children:
         primary = primary_billing_plan(child)
@@ -3072,8 +3082,10 @@ def get_scheduled_plan_charges(limit=50):
             child__family__is_suspended=False,
             sort_order__gt=1,
         )
-        .order_by("next_charge_date", "child__family__name", "child__name")[:limit]
+        .order_by("next_charge_date", "child__family__name", "child__name")
     )
+    if limit:
+        extras = extras[:limit]
     for plan in extras:
         rows.append(
             _scheduled_row(
@@ -3086,7 +3098,9 @@ def get_scheduled_plan_charges(limit=50):
             )
         )
     rows.sort(key=lambda row: (row["next_charge_date"] or "", row["family_name"], row["child_name"], row["plan"]))
-    return rows[:limit]
+    if limit:
+        return rows[:limit]
+    return rows
 
 
 @transaction.atomic

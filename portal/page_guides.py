@@ -1155,6 +1155,28 @@ GUIDES = {
             },
         ],
     },
+    "admin-member-billing": {
+        "title": "How to use member billing",
+        "intro": "Preview scheduled recurring billing in the browser, review exceptions, then post only when you are ready. Opening this page never posts charges.",
+        "steps": [
+            {
+                "title": "Recurring billing preview",
+                "body": "Use Recurring billing preview for the full dry-run of weekly, biweekly, and monthly plans. Choose Manual due-charge execution or Unattended scheduler — they have different overdue and period limits. This is not the manual bulk charge preview. Filters, totals, and pages show every matching row; nothing is cut off at 50.",
+            },
+            {
+                "title": "Currently due vs future",
+                "body": "Currently due rows would post if you used Post due charges or the matching scheduler run today. Future scheduled rows are the next period that is not due yet.",
+            },
+            {
+                "title": "Billing exceptions",
+                "body": "Review missing plans, automatic billing that is off, missing dates, overdue plans, missing or expired 4Cs authorizations, and plan amounts that do not match the current authorization. A $0.00 4Cs copay is legitimate when the current authorization says so. Suspended and withdrawn members are excluded from billing, not treated as missing plans.",
+            },
+            {
+                "title": "Post due charges",
+                "body": "Post due charges is separate from preview. Confirm only after you have reviewed the dry-run. It writes ledger entries and advances next charge dates. Manual bulk charges are a different one-time posting tool.",
+            },
+        ],
+    },
     "charge-descriptions": {
         "title": "How to correct charge descriptions",
         "intro": "Preview automatic tuition and copay wording from the program calendar, then apply only the lines you reviewed.",
