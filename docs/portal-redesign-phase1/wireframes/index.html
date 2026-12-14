@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YEA Portal Redesign — Phase 1 wireframes (synthetic)</title>
+  <link rel="stylesheet" href="wireframe.css">
+</head>
+<body data-role="admin">
+  <div class="review-bar">
+    <strong>YEA Phase 1 wireframes</strong>
+    <span class="synth">SYNTHETIC DATA</span>
+    <label>Screen
+      <select id="screen-select" aria-label="Choose wireframe screen"></select>
+    </label>
+    <span>
+      <button type="button" class="vp is-on" data-size="desktop">Desktop</button>
+      <button type="button" class="vp" data-size="tablet">Tablet</button>
+      <button type="button" class="vp" data-size="phone">Phone</button>
+    </span>
+    <span>
+      <button type="button" class="role is-on" data-role="admin">Admin nav</button>
+      <button type="button" class="role" data-role="staff">Staff nav</button>
+    </span>
+    <span class="review-note">Proposal mockups · no live records · charges do not post</span>
+  </div>
+
+  <div class="stage">
+    <div class="viewport" data-size="desktop" id="viewport">
+      <div class="app" id="app">
+        <header class="topbar">
+          <button class="btn menu-btn" type="button" id="menu-btn" aria-label="Open menu">Menu</button>
+          <div class="brand">
+            <img src="yea-logo.png" alt="Youth Education Academy logo">
+            <div class="brand-name"><span>Y</span><span>E</span><span>A</span> Portal</div>
+          </div>
+          <select class="site-select" aria-label="School site">
+            <option>All sites</option>
+            <option selected>School 18</option>
+            <option>School 26</option>
+            <option>Dale Ave</option>
+          </select>
+          <input class="search" type="search" placeholder="Search families, members, applications">
+          <div class="topbar-right">
+            <span class="badge" id="role-badge">Organization admin</span>
+            <div class="user-chip"><span class="avatar">JK</span> Jakera</div>
+          </div>
+        </header>
+        <div class="shell">
+          <aside class="sidebar" id="sidebar" aria-label="Proposed internal navigation">
+            <div class="nav-group">
+              <button class="nav-label" type="button">Overview</button>
+              <a class="nav-link is-active" href="#dashboard" data-screen="dashboard">Dashboard</a>
+              <a class="nav-link admin-only" href="#ai" data-screen="ai">AI assistant <span class="count">2</span></a>
+            </div>
+            <div class="nav-group">
+              <button class="nav-label" type="button">Daily operations</button>
+              <a class="nav-link" href="#ops" data-screen="ops">Today</a>
+              <a class="nav-link" href="#ops">Attendance</a>
+              <a class="nav-link" href="#ops">Dismissal</a>
+              <a class="nav-link" href="#ops">Incidents</a>
+            </div>
+            <div class="nav-group">
+              <button class="nav-label" type="button">Members &amp; families</button>
+              <a class="nav-link" href="#families" data-screen="families">Families</a>
+              <a class="nav-link" href="#family" data-screen="family">Family workspace</a>
+              <a class="nav-link" href="#families">Applications</a>
+              <a class="nav-link" href="#families">Waitlist</a>
+            </div>
+            <div class="nav-group">
+              <button class="nav-label" type="button">Billing &amp; payments</button>
+              <a class="nav-link" href="#billing" data-screen="billing">Member billing</a>
+              <a class="nav-link" href="#preview" data-screen="preview">Recurring preview</a>
+              <a class="nav-link" href="#fourcs" data-screen="fourcs">4Cs</a>
+            </div>
+            <div class="nav-group">
+              <button class="nav-label" type="button">Programs</button>
+              <a class="nav-link" href="#programs" data-screen="programs">Programs &amp; activities</a>
+            </div>
+            <div class="nav-group">
+              <button class="nav-label" type="button">Communications</button>
+              <a class="nav-link" href="#comms" data-screen="comms">Inbox &amp; parent email</a>
+            </div>
+            <div class="nav-group">
+              <button class="nav-label" type="button">Reports &amp; compliance</button>
+              <a class="nav-link" href="#reports" data-screen="reports">Reports</a>
+            </div>
+            <div class="nav-group admin-only">
+              <button class="nav-label" type="button">Organization</button>
+              <a class="nav-link" href="#settings" data-screen="settings">Settings</a>
+            </div>
+          </aside>
+          <main class="main">
+
+            <!-- 1. Dashboard -->
+            <section class="screen is-visible" id="screen-dashboard">
+              <div class="page-head">
+                <p class="crumb">Overview</p>
+                <h1>Organization dashboard</h1>
+                <div class="actions">
+                  <button class="btn btn-primary" type="button">Member billing</button>
+                  <button class="btn" type="button">Attendance</button>
+                  <button class="btn" type="button">Applications</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">Enrolled</span><span class="value">142</span><span class="hint">School 18 · 26 · Dale</span></div>
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Active members</span><span class="value">138</span><span class="hint">4 inactive on file</span></div>
+                  <div class="stat" style="--accent:var(--yea-green)"><span class="label">Present today</span><span class="value">121</span><span class="hint">9 not arrived · 8 absent</span></div>
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Open applications</span><span class="value">7</span><span class="hint">2 waitlist</span></div>
+                  <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Outstanding</span><span class="value">$2,480</span><span class="hint">11 overdue accounts</span></div>
+                  <div class="stat" style="--accent:#26a69a"><span class="label">Billing exceptions</span><span class="value">5</span><span class="hint">Preview only · not posted</span></div>
+                </div>
+                <div class="grid-2">
+                  <article class="card">
+                    <div class="card-head"><h2>Needs attention</h2><a href="#preview">Open workspaces</a></div>
+                    <ul class="alert-list">
+                      <li><span>5 billing exceptions need review</span><span class="pill pill-warn">Billing</span></li>
+                      <li><span>3 approved 4Cs children missing authorization</span><span class="pill pill-alert">4Cs</span></li>
+                      <li><span>2 parent profile updates pending</span><span class="pill pill-info">Families</span></li>
+                      <li><span>2 AI assistant requests waiting</span><span class="pill pill-ok">AI</span></li>
+                      <li><span>Recurring preview: 18 charges eligible Thursday</span><span class="pill pill-info">Read-only</span></li>
+                    </ul>
+                    <p class="muted">Long lists stay on dedicated pages. Dashboard shows counts and the next action only.</p>
+                  </article>
+                  <article class="card">
+                    <div class="card-head"><h2>Enrollment by site</h2><a href="#families">Families</a></div>
+                    <table class="data">
+                      <thead><tr><th>Site</th><th class="num">Enrolled</th><th class="num">Capacity</th><th>Fill</th></tr></thead>
+                      <tbody>
+                        <tr><td>School 18</td><td class="num">58</td><td class="num">75</td><td>77%</td></tr>
+                        <tr><td>School 26</td><td class="num">52</td><td class="num">60</td><td>87%</td></tr>
+                        <tr><td>Dale Ave</td><td class="num">32</td><td class="num">40</td><td>80%</td></tr>
+                      </tbody>
+                    </table>
+                  </article>
+                </div>
+                <article class="card">
+                  <h2>Frequent administrative actions</h2>
+                  <div class="toolbar">
+                    <button class="btn btn-primary" type="button">Review recurring preview</button>
+                    <button class="btn" type="button">Create application</button>
+                    <button class="btn" type="button">Email parents</button>
+                    <button class="btn" type="button">Print attendance</button>
+                    <button class="btn" type="button">Account balance report</button>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <!-- 2. Daily operations -->
+            <section class="screen" id="screen-ops">
+              <div class="page-head">
+                <p class="crumb">Daily operations / Today — School 18</p>
+                <h1>Today · Monday, Dec 14</h1>
+                <div class="actions">
+                  <button class="btn btn-primary" type="button">Attendance roster</button>
+                  <button class="btn" type="button">Log incident</button>
+                  <button class="btn" type="button">Medical report</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-green)"><span class="label">Present</span><span class="value">47</span></div>
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Not arrived</span><span class="value">6</span></div>
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Absent</span><span class="value">5</span></div>
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">Dismissal holds</span><span class="value">2</span></div>
+                  <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Drop-off booked</span><span class="value">3</span></div>
+                  <div class="stat" style="--accent:#26a69a"><span class="label">Open apps</span><span class="value">4</span></div>
+                </div>
+                <div class="tabs">
+                  <button class="tab is-active" type="button">Attendance</button>
+                  <button class="tab" type="button">Dismissal</button>
+                  <button class="tab" type="button">Drop-off pickup</button>
+                  <button class="tab" type="button">Incidents</button>
+                  <button class="tab" type="button">Print sheets</button>
+                </div>
+                <article class="card">
+                  <div class="card-head"><h2>Floor roster</h2>
+                    <div class="toolbar">
+                      <select><option>After-school</option><option>Before-care</option></select>
+                      <input type="search" placeholder="Filter by name or grade">
+                    </div>
+                  </div>
+                  <div class="table-wrap">
+                    <table class="data">
+                      <thead><tr><th>Member</th><th>Grade</th><th>Status</th><th>In</th><th>Pickup</th><th></th></tr></thead>
+                      <tbody>
+                        <tr><td>Luis Rivera</td><td>3</td><td><span class="pill pill-ok">Present</span></td><td>3:12 PM</td><td>Maya Rivera</td><td><button class="btn" type="button">Check out</button></td></tr>
+                        <tr><td>Sofia Rivera</td><td>K</td><td><span class="pill pill-ok">Present</span></td><td>3:12 PM</td><td>Maya Rivera</td><td><button class="btn" type="button">Check out</button></td></tr>
+                        <tr><td>Noah Patel</td><td>2</td><td><span class="pill pill-warn">Not arrived</span></td><td>—</td><td>Priya Patel</td><td><button class="btn btn-primary" type="button">Check in</button></td></tr>
+                        <tr><td>Ava Chen</td><td>4</td><td><span class="pill pill-alert">Absent</span></td><td>—</td><td>Wei Chen</td><td><button class="btn" type="button">Undo</button></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </article>
+                <p class="muted">Staff-only tools (medical report, school bus roster, blank sign-out sheet, create application) appear here for administrators as well — no “Switch to staff” hop.</p>
+              </div>
+            </section>
+
+            <!-- 3. Families listing -->
+            <section class="screen" id="screen-families">
+              <div class="page-head">
+                <p class="crumb">Members &amp; families</p>
+                <h1>Families</h1>
+                <div class="actions">
+                  <button class="btn btn-primary" type="button">Create application</button>
+                  <button class="btn" type="button">Pending reviews</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="toolbar">
+                  <input type="search" placeholder="Search family, child, or email" value="">
+                  <select><option>All sites</option><option selected>School 18</option></select>
+                  <select><option>Active</option><option>Suspended</option><option>No parent login</option></select>
+                  <button class="btn" type="button">Columns</button>
+                </div>
+                <div class="table-wrap">
+                  <table class="data">
+                    <thead>
+                      <tr>
+                        <th>Family</th>
+                        <th>Members</th>
+                        <th>Site</th>
+                        <th>Status</th>
+                        <th class="num">Balance</th>
+                        <th>Billing</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr><td>Rivera</td><td>Luis, Sofia</td><td>School 18</td><td><span class="pill pill-ok">Active</span></td><td class="num">$85.00</td><td>4Cs + private</td><td><a href="#family">Open</a></td></tr>
+                      <tr><td>Patel</td><td>Noah</td><td>School 18</td><td><span class="pill pill-ok">Active</span></td><td class="num">$0.00</td><td>Private weekly</td><td><a href="#family">Open</a></td></tr>
+                      <tr><td>Chen</td><td>Ava</td><td>School 26</td><td><span class="pill pill-warn">Profile update</span></td><td class="num">$120.00</td><td>Monthly</td><td><a href="#family">Open</a></td></tr>
+                      <tr><td>Brooks</td><td>Eli</td><td>Dale Ave</td><td><span class="pill pill-ok">Active</span></td><td class="num">$0.00</td><td>Scholarship</td><td><a href="#family">Open</a></td></tr>
+                      <tr><td>Alvarez</td><td>Mia, Mateo</td><td>School 18</td><td><span class="pill pill-alert">Overdue</span></td><td class="num">$240.00</td><td>4Cs copay</td><td><a href="#family">Open</a></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="muted">Columns wrap inside the content pane. Names wrap; amounts stay nowrap. Optional column picker hides billing for staff without billing permission.</p>
+              </div>
+            </section>
+
+            <!-- 4. Family workspace -->
+            <section class="screen" id="screen-family">
+              <div class="page-head">
+                <p class="crumb">Members &amp; families / Rivera</p>
+                <h1>Rivera household</h1>
+                <div class="actions">
+                  <button class="btn" type="button">Email parent</button>
+                  <button class="btn" type="button">Parent view</button>
+                  <button class="btn admin-only" type="button">Merge / suspend</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="tabs" id="family-tabs">
+                  <button class="tab is-active" type="button" data-ftab="overview">Overview</button>
+                  <button class="tab" type="button" data-ftab="household">Household</button>
+                  <button class="tab" type="button" data-ftab="members">Members</button>
+                  <button class="tab" type="button" data-ftab="attendance">Attendance</button>
+                  <button class="tab" type="button" data-ftab="billing">Billing</button>
+                  <button class="tab" type="button" data-ftab="fourcs">4Cs</button>
+                  <button class="tab" type="button" data-ftab="documents">Documents</button>
+                  <button class="tab" type="button" data-ftab="notes">Notes &amp; email</button>
+                </div>
+                <div class="grid-2">
+                  <article class="card">
+                    <h2>Family information</h2>
+                    <div class="form-grid">
+                      <label>Primary guardian<input value="Maya Rivera" readonly></label>
+                      <label>Email<input value="maya.sample@example.com" readonly></label>
+                      <label>Phone<input value="(973) 555-0142" readonly></label>
+                      <label>Home site<input value="School 18" readonly></label>
+                    </div>
+                    <p class="muted">Guardians, emergency contacts, and authorized pickups live under Household. This is a two-column compact form, not a full-page stack.</p>
+                  </article>
+                  <article class="card">
+                    <h2>Members</h2>
+                    <table class="data">
+                      <thead><tr><th>Child</th><th>Grade</th><th>Program</th><th>Plan</th></tr></thead>
+                      <tbody>
+                        <tr><td>Luis Rivera</td><td>3</td><td>After-school</td><td>4Cs weekly</td></tr>
+                        <tr><td>Sofia Rivera</td><td>K</td><td>After-school + before-care</td><td>4Cs + private extra</td></tr>
+                      </tbody>
+                    </table>
+                    <p class="muted">Before-care is an additional plan on Sofia — preserved from current billing model.</p>
+                  </article>
+                </div>
+                <article class="card">
+                  <div class="card-head"><h2>Billing snapshot</h2>
+                    <div class="subtabs">
+                      <button class="subtab is-active" type="button">Ledger</button>
+                      <button class="subtab" type="button">Plans</button>
+                      <button class="subtab" type="button">Scholarships</button>
+                      <button class="subtab" type="button">Payments</button>
+                    </div>
+                  </div>
+                  <table class="data">
+                    <thead><tr><th>Date</th><th>Description</th><th>Member</th><th class="num">Amount</th></tr></thead>
+                    <tbody>
+                      <tr><td>Dec 11, 2026</td><td>After-school CC WK 15 copay</td><td>Luis Rivera</td><td class="num">$35.00</td></tr>
+                      <tr><td>Dec 11, 2026</td><td>Before-care private weekly</td><td>Sofia Rivera</td><td class="num">$50.00</td></tr>
+                      <tr><td>Dec 8, 2026</td><td>Card payment</td><td>Household</td><td class="num">−$85.00</td></tr>
+                    </tbody>
+                  </table>
+                </article>
+              </div>
+            </section>
+
+            <!-- 5. Member billing -->
+            <section class="screen" id="screen-billing">
+              <div class="page-head">
+                <p class="crumb">Billing &amp; payments</p>
+                <h1>Member billing</h1>
+                <div class="actions">
+                  <button class="btn" type="button">Charge descriptions</button>
+                  <button class="btn" type="button">Collections</button>
+                  <button class="btn btn-primary" type="button">Recurring preview</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="callout safe">Unattended posting is <strong>OFF</strong>. This workspace is read-only until an authorized administrator uses Post due charges. Opening the page never posts.</div>
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Eligible this run</span><span class="value">18</span><span class="hint">Preview · not posted</span></div>
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Needs review</span><span class="value">5</span><span class="hint">Exceptions</span></div>
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">Future estimates</span><span class="value">42</span><span class="hint">Not yet due</span></div>
+                  <div class="stat" style="--accent:var(--yea-green)"><span class="label">Last run</span><span class="value">—</span><span class="hint">No scheduler run</span></div>
+                  <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Overdue accounts</span><span class="value">11</span></div>
+                  <div class="stat" style="--accent:#26a69a"><span class="label">Outstanding</span><span class="value">$2,480</span></div>
+                </div>
+                <div class="tabs">
+                  <button class="tab is-active" type="button">Workspace</button>
+                  <button class="tab" type="button">Manual bulk</button>
+                  <button class="tab" type="button">Scheduled plans</button>
+                  <button class="tab" type="button">Run history</button>
+                  <button class="tab" type="button">Recent ledger</button>
+                </div>
+                <article class="card">
+                  <h2>Current page problem vs proposed table</h2>
+                  <div class="compare">
+                    <div class="pane">
+                      <h3>Current pattern (tables set min-width: max-content)</h3>
+                      <div class="old-scroll">
+                        <table class="old-table">
+                          <thead><tr><th>Family</th><th>Child</th><th>Program</th><th>Cadence</th><th>Type</th><th>Amount</th><th>Next charge</th><th>Weekday</th><th>Auth</th><th>Site</th><th>Status</th></tr></thead>
+                          <tbody><tr><td>Rivera household (no wrap)</td><td>Sofia Rivera extra plan</td><td>Before-care</td><td>Weekly</td><td>Private pay</td><td>$50.00</td><td>Thu Dec 18</td><td>Thursday</td><td>—</td><td>School 18</td><td>Eligible</td></tr></tbody>
+                        </table>
+                      </div>
+                      <p class="muted">Horizontal scroll inside a red-tinted pane — the layout the redesign removes from daily use.</p>
+                    </div>
+                    <div class="pane">
+                      <h3>Proposed: wrapping cells, sticky header, frozen first column</h3>
+                      <div class="table-wrap">
+                        <table class="data">
+                          <thead><tr><th>Family / member</th><th>Plan</th><th class="num">Amount</th><th>Next</th><th>State</th></tr></thead>
+                          <tbody>
+                            <tr><td>Rivera · Luis</td><td>After-school 4Cs weekly</td><td class="num">$35.00</td><td>Thu Dec 18</td><td><span class="pill pill-info">Eligible</span></td></tr>
+                            <tr><td>Rivera · Sofia</td><td>Before-care private weekly</td><td class="num">$50.00</td><td>Thu Dec 18</td><td><span class="pill pill-info">Eligible</span></td></tr>
+                            <tr><td>Alvarez · Mia</td><td>After-school 4Cs weekly</td><td class="num">$0.00</td><td>Thu Dec 18</td><td><span class="pill pill-warn">Zero copay</span></td></tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <!-- 6. Recurring preview / exceptions -->
+            <section class="screen" id="screen-preview">
+              <div class="page-head">
+                <p class="crumb">Billing &amp; payments / Recurring preview</p>
+                <h1>Recurring billing preview</h1>
+                <div class="actions">
+                  <button class="btn" type="button">Exceptions</button>
+                  <button class="btn btn-primary" type="button" disabled title="Mock — posting is not enabled in Phase 1">Post due charges (authorized only)</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="callout">Read-only dry-run. Matches <code>run_scheduled_plan_charges --dry-run</code>. Never writes ledger, plans, billing runs, or scheduler locks. Distinguishes <strong>eligible now</strong>, <strong>future estimate</strong>, and <strong>needs review</strong>.</div>
+                <div class="toolbar">
+                  <select><option>Manual due-charge execution</option><option>Unattended scheduler</option></select>
+                  <select><option>All schools</option><option>School 18</option></select>
+                  <select><option>All programs</option><option>After-school</option><option>Before-care</option></select>
+                  <select><option>All cadences</option><option>Weekly</option><option>Biweekly</option><option>Monthly</option></select>
+                </div>
+                <div class="legend">
+                  <span><i class="swatch" style="background:var(--yea-green)"></i>Eligible to post</span>
+                  <span><i class="swatch" style="background:var(--yea-blue)"></i>Future estimate</span>
+                  <span><i class="swatch" style="background:var(--yea-orange)"></i>Needs review</span>
+                  <span><i class="swatch" style="background:#90a4ae"></i>Duplicate skipped</span>
+                </div>
+                <article class="card">
+                  <h2>Eligible (18) — not posted</h2>
+                  <table class="data">
+                    <thead><tr><th>Member</th><th>Plan</th><th>Period</th><th class="num">Parent</th><th class="num">Discount</th><th>Kind</th></tr></thead>
+                    <tbody>
+                      <tr><td>Luis Rivera</td><td>After-school weekly</td><td>CC WK 16 · Thu Dec 18</td><td class="num">$35.00</td><td class="num">$0.00</td><td>4Cs copay</td></tr>
+                      <tr><td>Sofia Rivera</td><td>Before-care extra</td><td>Thu Dec 18</td><td class="num">$50.00</td><td class="num">$0.00</td><td>Private pay</td></tr>
+                      <tr><td>Eli Brooks</td><td>After-school weekly</td><td>Thu Dec 18</td><td class="num">$25.00</td><td class="num">$90.00</td><td>Scholarship</td></tr>
+                    </tbody>
+                  </table>
+                </article>
+                <article class="card">
+                  <h2>Exceptions (5)</h2>
+                  <table class="data">
+                    <thead><tr><th>Member</th><th>Issue</th><th>Action</th></tr></thead>
+                    <tbody>
+                      <tr><td>Mia Alvarez</td><td>Missing 4Cs authorization</td><td><a href="#fourcs">Open 4Cs</a></td></tr>
+                      <tr><td>Mateo Alvarez</td><td>Auth / plan mismatch</td><td><a href="#family">Open plans</a></td></tr>
+                      <tr><td>Sample suspended family</td><td>Excluded — suspended</td><td>No post</td></tr>
+                    </tbody>
+                  </table>
+                </article>
+              </div>
+            </section>
+
+            <!-- 7. 4Cs -->
+            <section class="screen" id="screen-fourcs">
+              <div class="page-head">
+                <p class="crumb">Billing &amp; payments / 4Cs</p>
+                <h1>4Cs administration</h1>
+                <div class="actions">
+                  <button class="btn btn-primary" type="button">Add authorization</button>
+                  <button class="btn" type="button">Payout report</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Authorized</span><span class="value">41</span></div>
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Waiting for auth</span><span class="value">3</span></div>
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">Zero copay</span><span class="value">2</span></div>
+                  <div class="stat" style="--accent:var(--yea-green)"><span class="label">Weeks received</span><span class="value">WK 14</span></div>
+                </div>
+                <div class="tabs">
+                  <button class="tab is-active" type="button">Pending authorizations</button>
+                  <button class="tab" type="button">Agencies</button>
+                  <button class="tab" type="button">Contract weeks</button>
+                  <button class="tab" type="button">Copay export</button>
+                </div>
+                <article class="card">
+                  <table class="data">
+                    <thead><tr><th>Child</th><th>Family</th><th>Site</th><th>Issue</th><th></th></tr></thead>
+                    <tbody>
+                      <tr><td>Mia Alvarez</td><td>Alvarez</td><td>School 18</td><td>Approved enrollment, no agency on file</td><td><button class="btn btn-primary" type="button">Add agency</button></td></tr>
+                      <tr><td>Jordan Sample</td><td>Sample</td><td>School 26</td><td>Auth ended</td><td><button class="btn" type="button">Update dates</button></td></tr>
+                    </tbody>
+                  </table>
+                </article>
+              </div>
+            </section>
+
+            <!-- 8. Programs -->
+            <section class="screen" id="screen-programs">
+              <div class="page-head">
+                <p class="crumb">Programs &amp; activities</p>
+                <h1>Programs, calendar, and groups</h1>
+                <div class="actions">
+                  <button class="btn" type="button">Lesson planner</button>
+                  <button class="btn btn-primary" type="button">Activity calendar</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="grid-3">
+                  <article class="card"><h2>Seasons</h2><p><strong>After-School 2026–27</strong></p><p class="muted">Sep 8, 2026 – Jun 15, 2027 · 3 sites</p></article>
+                  <article class="card"><h2>Groups</h2><p>K–1 reading · 2–3 STEM · 4–5 homework</p><p class="muted">Staff unit-scoped; admin may filter all sites.</p></article>
+                  <article class="card"><h2>Outside programs</h2><p>4 partner programs on file</p><p class="muted">Program director and admin only.</p></article>
+                </div>
+                <article class="card">
+                  <h2>Week of Dec 14 — sample activities</h2>
+                  <table class="data">
+                    <thead><tr><th>Day</th><th>Group</th><th>Activity</th><th>Staff</th></tr></thead>
+                    <tbody>
+                      <tr><td>Mon</td><td>K–1</td><td>Literacy circle</td><td>Unit staff</td></tr>
+                      <tr><td>Tue</td><td>2–3</td><td>STEM build</td><td>Unit staff</td></tr>
+                      <tr><td>Wed</td><td>All</td><td>Field trip permission due</td><td>Front desk</td></tr>
+                    </tbody>
+                  </table>
+                </article>
+              </div>
+            </section>
+
+            <!-- 9. Communications -->
+            <section class="screen" id="screen-comms">
+              <div class="page-head">
+                <p class="crumb">Communications</p>
+                <h1>Inbox, parent email, and support</h1>
+                <div class="actions">
+                  <button class="btn btn-primary" type="button">Email parents</button>
+                  <button class="btn" type="button">New announcement</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="grid-2">
+                  <article class="card">
+                    <h2>Team messages</h2>
+                    <ul class="alert-list">
+                      <li><span>School 18 · bus late 10 minutes</span><span class="muted">Today 3:05</span></li>
+                      <li><span>Dale Ave · extra snack delivery</span><span class="muted">Yesterday</span></li>
+                    </ul>
+                  </article>
+                  <article class="card">
+                    <h2>Support inbox</h2>
+                    <ul class="alert-list">
+                      <li><span>Parent: card on file question (sample)</span><span class="pill pill-warn">Open</span></li>
+                      <li><span>Parent: policy copy request (sample)</span><span class="pill pill-ok">Replied</span></li>
+                    </ul>
+                  </article>
+                </div>
+                <article class="card">
+                  <h2>Emails sent</h2>
+                  <p class="muted">Staff see the current site; administrators see the organization. Family-level “Email parent” stays on the family workspace.</p>
+                </article>
+              </div>
+            </section>
+
+            <!-- 10. Reports -->
+            <section class="screen" id="screen-reports">
+              <div class="page-head">
+                <p class="crumb">Reports &amp; compliance</p>
+                <h1>Reports, print sheets, and licensing</h1>
+              </div>
+              <div class="content">
+                <div class="grid-3">
+                  <article class="card"><h2>Daily floor</h2><p>Attendance, blank sheets, sign-out, medical, school bus, pickup.</p><p class="muted">Today these live mostly on the Staff reports hub. Administrators will reach them without switching portals.</p></article>
+                  <article class="card"><h2>Enrollment &amp; members</h2><p>Member information, emergency contacts, before-care, inactive children.</p></article>
+                  <article class="card"><h2>Financial</h2><p>Ledger, account balance, payments, Stripe settlement, plans, 4Cs payout, scholarships, scheduled charges.</p></article>
+                </div>
+                <article class="card">
+                  <h2>Compliance</h2>
+                  <div class="toolbar">
+                    <button class="btn" type="button">NJ licensing forms</button>
+                    <button class="btn" type="button">Staff compliance</button>
+                    <button class="btn" type="button">Check-in options</button>
+                  </div>
+                  <p class="muted">Print remains HTML → browser Print / Save as PDF. No new PDF engine in Phase 1.</p>
+                </article>
+              </div>
+            </section>
+
+            <!-- 11. Settings -->
+            <section class="screen" id="screen-settings">
+              <div class="page-head">
+                <p class="crumb">Organization</p>
+                <h1>Organization and settings</h1>
+              </div>
+              <div class="content">
+                <div class="grid-3">
+                  <article class="card"><h2>Sites &amp; programs</h2><p>Units, seasons, program calendar (4Cs weeks), capacity.</p></article>
+                  <article class="card"><h2>Staff access</h2><p>Roles, site assignments, billing flags, application flags, attendance delete.</p></article>
+                  <article class="card"><h2>Billing configuration</h2><p>Fees, scholarships, discounts, billing permissions, charge descriptions. Scheduler remains off until Jakera enables it.</p></article>
+                </div>
+                <article class="card">
+                  <h2>Activity log</h2>
+                  <p class="muted">Org audit trail stays admin-only. AI assistant cannot open billing-permissions, charge-descriptions, or staff-compliance.</p>
+                </article>
+              </div>
+            </section>
+
+            <!-- 12. AI -->
+            <section class="screen" id="screen-ai">
+              <div class="page-head">
+                <p class="crumb">Overview / AI assistant</p>
+                <h1>AI Administrative Assistant</h1>
+              </div>
+              <div class="content">
+                <div class="callout">Existing safeguards from PR #162 stay: default-deny HTTP, Jakera-only approve, prohibited payment/refund/permission categories, no ChatGPT API/MCP in this phase.</div>
+                <article class="card">
+                  <h2>Pending requests (sample)</h2>
+                  <table class="data">
+                    <thead><tr><th>Request</th><th>Category</th><th>Status</th></tr></thead>
+                    <tbody>
+                      <tr><td>Update enrollment grade for sample child</td><td>Enrollment field</td><td>Waiting approval</td></tr>
+                      <tr><td>Draft parent notice about early close</td><td>Communication (manual)</td><td>Do in existing screens</td></tr>
+                    </tbody>
+                  </table>
+                </article>
+              </div>
+            </section>
+
+          </main>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const screens = [
+      ["dashboard", "1. Administrator dashboard"],
+      ["ops", "2. Daily operations"],
+      ["families", "3. Members & families"],
+      ["family", "4. Family workspace"],
+      ["billing", "5. Member billing"],
+      ["preview", "6. Recurring preview & exceptions"],
+      ["fourcs", "7. 4Cs workspace"],
+      ["programs", "8. Programs & activities"],
+      ["comms", "9. Communications"],
+      ["reports", "10. Reports & compliance"],
+      ["settings", "11. Organization & settings"],
+      ["ai", "12. AI assistant"]
+    ];
+    const select = document.getElementById("screen-select");
+    screens.forEach(([id, label]) => {
+      const opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = label;
+      select.appendChild(opt);
+    });
+    function show(id) {
+      document.querySelectorAll(".screen").forEach((el) => el.classList.toggle("is-visible", el.id === "screen-" + id));
+      document.querySelectorAll(".nav-link").forEach((el) => el.classList.toggle("is-active", el.dataset.screen === id));
+      select.value = id;
+      history.replaceState(null, "", "#" + id);
+    }
+    select.addEventListener("change", () => show(select.value));
+    document.querySelectorAll(".nav-link").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        const id = el.dataset.screen || (el.getAttribute("href") || "").replace("#", "");
+        if (id) show(id);
+        document.getElementById("app").classList.remove("nav-open");
+      });
+    });
+    document.querySelectorAll(".vp").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("viewport").dataset.size = btn.dataset.size;
+        document.querySelectorAll(".vp").forEach((b) => b.classList.toggle("is-on", b === btn));
+        document.getElementById("app").classList.remove("nav-open");
+      });
+    });
+    document.querySelectorAll(".role").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.body.dataset.role = btn.dataset.role;
+        document.getElementById("role-badge").textContent = btn.dataset.role === "admin" ? "Organization admin" : "Unit staff · School 18";
+        document.querySelectorAll(".role").forEach((b) => b.classList.toggle("is-on", b === btn));
+      });
+    });
+    document.getElementById("menu-btn").addEventListener("click", () => {
+      document.getElementById("app").classList.toggle("nav-open");
+    });
+    const start = (location.hash || "#dashboard").slice(1);
+    show(screens.some((s) => s[0] === start) ? start : "dashboard");
+  </script>
+</body>
+</html>

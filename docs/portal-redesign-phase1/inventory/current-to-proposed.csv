@@ -1,0 +1,59 @@
+current_path,current_area,proposed_category,proposed_item,notes
+/portal/admin/dashboard/,admin,Overview,Dashboard,Org KPIs; long tables move to workspaces
+/portal/staff/dashboard/,staff,Daily operations,Today,Also shown to administrators
+/portal/admin/ai-assistant/,admin,Overview,AI assistant,PR #162 safeguards unchanged
+/portal/staff/attendance/,staff,Daily operations,Attendance,Shared template
+/portal/admin/attendance/,admin,Daily operations,Attendance,Add medical/print links
+/portal/staff/drop-off-pickup/,staff,Daily operations,Dismissal,
+/portal/admin/drop-off-pickup/,admin,Daily operations,Dismissal,
+/portal/staff/incidents/,staff,Daily operations,Incidents,
+/portal/staff/create-application/,staff,Members & families,Applications,Expose to authorized admins
+/portal/admin/families/,admin,Members & families,Families,
+/portal/staff/families/,staff,Members & families,Families,Same component; unit-scoped
+/portal/admin/family/<slug>/,admin,Members & families,Family workspace,Grouped tabs
+/portal/staff/family/<slug>/,staff,Members & families,Family workspace,Billing tabs gated
+/portal/admin/applications/,admin,Members & families,Applications,
+/portal/staff/applications/,staff,Members & families,Applications,
+/portal/admin/waitlist/,admin,Members & families,Waitlist,
+/portal/staff/waitlist/,staff,Members & families,Waitlist,
+/portal/admin/member-billing/,admin,Billing & payments,Member billing workspace,Tabbed; preview remains read-only
+/portal/staff/member-billing/,staff,Billing & payments,Member billing,Staff-safe subset
+/portal/admin/charge-descriptions/,admin,Billing & payments,Charge descriptions,Hidden from AI
+/portal/admin/collections/,admin,Billing & payments,Collections,
+/portal/admin/billing-settings/,admin,Billing & payments,Configuration,
+/portal/admin/billing-permissions/,admin,Billing & payments,Configuration,Hidden from AI
+/portal/admin/agencies/,admin,Billing & payments,4Cs,Catalog + pending
+/portal/staff/agency/,staff,Billing & payments,4Cs,Unit remittance
+/portal/admin/fees/,admin,Billing & payments,Configuration,
+/portal/admin/scholarships/,admin,Billing & payments,Configuration,
+/portal/admin/discounts/,admin,Billing & payments,Configuration,
+/portal/admin/programs/,admin,Programs & activities,Seasons,
+/portal/staff/programs/,staff,Programs & activities,Roster,
+/portal/admin/activity-calendar/,admin,Programs & activities,Calendar,
+/portal/staff/activity-calendar/,staff,Programs & activities,Calendar,
+/portal/admin/groups/,admin,Programs & activities,Groups,
+/portal/staff/groups/,staff,Programs & activities,Groups,
+/portal/admin/outside-programs/,admin,Programs & activities,Outside programs,
+/portal/staff/outside-programs/,staff,Programs & activities,Outside programs,PD/admin
+/portal/admin/field-trips/,admin,Programs & activities,Field trips,Config only
+/portal/admin/lesson-planner/,admin,Programs & activities,Lesson planner,
+/portal/admin/program-calendar/,admin,Programs & activities,Program calendar,4Cs weeks
+/portal/admin/messages/,admin,Communications,Team messages,
+/portal/staff/messages/,staff,Communications,Team messages,
+/portal/admin/communications/,admin,Communications,Parent comms,
+/portal/admin/parent-emails/,admin,Communications,Email parents,
+/portal/admin/emails-sent/,admin,Communications,Emails sent,
+/portal/staff/emails-sent/,staff,Communications,Emails sent,
+/portal/admin/support/,admin,Communications,Support inbox,
+/portal/staff/support/,staff,Communications,Support,
+/portal/admin/reports/,admin,Reports & compliance,Organization reports,
+/portal/staff/reports/,staff,Reports & compliance,Unit reports,Medical/bus/sign-out stay reachable
+/portal/admin/licensing/,admin,Reports & compliance,NJ licensing,
+/portal/admin/staff-compliance/,admin,Reports & compliance,Staff compliance,Hidden from AI
+/portal/admin/checkin-settings/,admin,Organization & settings,Check-in,
+/portal/admin/units/,admin,Organization & settings,Sites,
+/portal/admin/staff/,admin,Organization & settings,Staff access,
+/portal/admin/activity/,admin,Organization & settings,Activity log,Admin only
+/portal/admin/email-settings/,admin,Organization & settings,Email,
+/portal/admin/drop-off/,admin,Organization & settings,Drop-off settings,
+/portal/parent/<page>/,parent,Parent Portal,Deferred,No Parent implementation in admin phase
