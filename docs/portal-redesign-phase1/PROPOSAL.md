@@ -1,5 +1,8 @@
 # YEA Comprehensive Portal Redesign — Phase 1 Proposal
 
+> **Revised 2026-12-14.** Jakera’s updated D1 (unified portal), permissions, navigation A/B/C, financial accuracy, and theme previews are in [`REVISION.md`](REVISION.md). This file remains the as-is audit from the first submission.
+
+
 **For:** Jakera and ChatGPT  
 **Organization:** Youth Education Academy  
 **Repository:** `jakeraj-bot/yea-website`  

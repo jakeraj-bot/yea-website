@@ -641,7 +641,9 @@ table.data tbody tr:hover { background: var(--yea-yellow-soft); }
   box-shadow: none;
   border-right: 1px solid var(--border);
 }
-.viewport[data-size="phone"] .stat-row,
+.viewport[data-size="phone"] .stat-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .viewport[data-size="phone"] .grid-2,
 .viewport[data-size="phone"] .grid-3,
 .viewport[data-size="phone"] .compare,

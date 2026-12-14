@@ -1,25 +1,17 @@
 # Wireframes — synthetic mockups
 
-Open `index.html` in a browser (or serve this folder). These files are **not** Django templates and are **not** wired to live data.
+Open `index.html` in a browser after cloning (GitHub does not style raw HTML). These files are **not** Django templates.
 
-- Branding tokens match `static/css/site.css` (YEA yellow, orange, blue, green, purple, Biome font).
-- Logo is loaded from `static/images/yea-logo.png` when served from the repo.
-- Families, children, amounts, and attendance counts are invented sample records (Rivera, Patel, Chen, Brooks, Alvarez).
-- Buttons that would post charges, approve applications, or send email are labeled as **mock** and do not submit anywhere.
+Controls on the dark review bar:
 
-Required screens in the prototype:
+- **Nav A / B / C** — colorful expandable bubbles (Option A recommended)
+- **Collapse / Expand**
+- **Role** — Super Administrator, Program Director, Unit Director, Front Desk, Youth Counselor, limited billing, AI
+- **Theme 1–5** — preview only; structural work uses Theme 1
+- **Desktop / Tablet / Phone**
 
-1. Shared internal portal shell and navigation
-2. Administrator dashboard
-3. Daily Operations
-4. Members and Families listing
-5. Family workspace
-6. Member Billing
-7. Recurring preview and billing exceptions
-8. 4Cs workspace
-9. Programs and Activities
-10. Communications
-11. Reports and Compliance
-12. Organization and Settings
+PNG captures for GitHub review (no extra software): [`../screenshots/README.md`](../screenshots/README.md).
 
-Viewport controls demonstrate desktop, tablet, and phone. A comparison strip on Member Billing shows how the proposed table layout avoids full-page horizontal scrolling.
+`boards.html` is a side-by-side theme comparison.
+
+Families, children, and amounts are invented (Rivera, Patel, Chen, Brooks, Alvarez). Buttons do not submit.

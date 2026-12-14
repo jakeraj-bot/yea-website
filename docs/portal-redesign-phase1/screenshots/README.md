@@ -1,0 +1,71 @@
+# Phase 1 screenshots
+
+Synthetic wireframes for GitHub review. No live family or billing data. Theme **implementation is deferred**; Theme 1 is the structural baseline.
+
+Interactive kit: [`../wireframes/index.html`](../wireframes/index.html) (open after cloning).
+
+## Comparison boards
+
+![Internal dashboard — current + five themes](boards/board-internal-dashboard.png)
+
+![Parent Portal — five themes](boards/board-parent-dashboard.png)
+
+![Family workspace — five themes](boards/board-family-workspace.png)
+
+![Member billing — five themes](boards/board-member-billing.png)
+
+## Navigation (colorful bubbles)
+
+Recommended **Option A**. Categories hide when the account has no permission. No generic Family Workspace link.
+
+| Option A expanded | Option A collapsed |
+| --- | --- |
+| ![A expanded](nav/option-a-expanded-desktop.png) | ![A collapsed](nav/option-a-collapsed-desktop.png) |
+
+| Option B (department) | Option C (task) |
+| --- | --- |
+| ![B](nav/option-b-expanded-desktop.png) | ![C](nav/option-c-expanded-desktop.png) |
+
+| Front Desk (Finances hidden) | Limited billing | Youth Counselor | AI |
+| --- | --- | --- | --- |
+| ![FD](nav/option-a-fd.png) | ![Bill](nav/option-a-bill.png) | ![YC](nav/option-a-yc.png) | ![AI](nav/option-a-ai.png) |
+
+## Role dashboards
+
+| Super Administrator (org-wide) | Program Director | Unit Director |
+| --- | --- | --- |
+| ![Super](roles/dash-super-desktop.png) | ![PD](roles/dash-pd-desktop.png) | ![UD](roles/dash-ud-desktop.png) |
+
+| Front Desk | Youth Counselor | Limited billing | AI assistant |
+| --- | --- | --- | --- |
+| ![FD dash](roles/dash-fd-desktop.png) | ![YC dash](roles/dash-yc-desktop.png) | ![Bill dash](roles/dash-bill-desktop.png) | ![AI dash](roles/dash-ai-desktop.png) |
+
+![Family workspace with persistent summary](roles/family-workspace-desktop.png)
+
+## Permission management
+
+| Create | Templates | Individual flags | Sites | Effective preview |
+| --- | --- | --- | --- | --- |
+| ![Create](permissions/account-create.png) | ![Templates](permissions/role-templates.png) | ![Flags](permissions/individual-permissions.png) | ![Sites](permissions/site-assignment.png) | ![Preview](permissions/effective-preview.png) |
+
+## Parent Portal (implementation deferred)
+
+Labeled **Existing** vs **Proposed**. Family ownership preserved.
+
+| Desktop | Tablet | Phone |
+| --- | --- | --- |
+| ![Parent desktop](parent/dashboard-desktop.png) | ![Parent tablet](parent/dashboard-tablet.png) | ![Parent phone](parent/dashboard-phone.png) |
+
+## Billing schedule audit (read-only proposal)
+
+![Schedule audit](billing/schedule-audit-desktop.png)
+
+## Themes (desktop / tablet / phone)
+
+Each theme folder: `themes/t1` … `themes/t5` with `dashboard-*`, `parent-*`, `family-*`, `billing-*`.
+
+Theme 1 phone two-column KPIs: ![Phone KPIs](themes/t1/dashboard-phone.png)
+
+## Current (first proposal) reference
+
+![Current dashboard](current/portal-dashboard-desktop-v1.png)

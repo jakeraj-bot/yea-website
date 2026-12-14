@@ -1,38 +1,36 @@
-# YEA Portal Redesign — Phase 1
+# YEA Portal Redesign — Phase 1 (revised)
 
-**Status:** Proposal only. No production portal templates, views, billing logic, or permissions were changed.
+**Status:** Proposal, audit, and synthetic wireframes only. Live portal code is unchanged.
 
-**Base:** `main` at `6c5d4fe544c681f663b27c368c7f86f36bfad631` (merge of PR #164; includes merged PRs #162, #163, #164).
+**PR:** [#165](https://github.com/jakeraj-bot/yea-website/pull/165)  
+**Branch:** `cursor/portal-redesign-phase1-c466`  
+**Base:** `main` at `6c5d4fe` (PRs #162, #163, #164 preserved)
 
-**Audience:** Jakera and ChatGPT, before any implementation.
+Jakera and ChatGPT reviewed the first proposal. This package incorporates the revised requirements: one unified internal portal, granular permissions, colorful expandable navigation, financial accuracy, and five optional visual themes (theme **implementation is deferred**).
 
-## How to review
+## Start here
 
-1. Read [`PROPOSAL.md`](PROPOSAL.md) — the complete architecture, UX, mapping, testing, and approval package.
-2. Open the visual wireframes in a browser:
+1. [`REVISION.md`](REVISION.md) — decisions, priorities, and what changed after review.
+2. [`UNIFIED-PORTAL.md`](UNIFIED-PORTAL.md) — one login, one shell, migration from admin/staff sessions.
+3. [`PERMISSIONS.md`](PERMISSIONS.md) — Super Administrator, role templates, individual flags, previews.
+4. [`NAVIGATION.md`](NAVIGATION.md) — Options A, B, and C with colorful bubbles; **Option A recommended**.
+5. [`SECURITY.md`](SECURITY.md) — classified auth findings and regression matrix.
+6. [`FINANCIAL-ACCURACY.md`](FINANCIAL-ACCURACY.md) — independent billing review (includes **F-01** 4Cs scholarship preview).
+7. [`BILLING-SCHEDULE-AUDIT.md`](BILLING-SCHEDULE-AUDIT.md) — read-only schedule report design.
+8. Original inventory: [`PROPOSAL.md`](PROPOSAL.md) (first submission; still accurate as the as-is audit).
 
-   ```bash
-   python3 -m http.server 8765 --directory docs/portal-redesign-phase1/wireframes
-   ```
+## Wireframes (open in a browser — no Terminal required after clone)
 
-   Then open http://127.0.0.1:8765/
+Open [`wireframes/index.html`](wireframes/index.html) from GitHub (raw is not styled) **or** open the file locally after cloning. Controls:
 
-3. Use the screen switcher and Desktop / Tablet / Phone controls. All names, balances, and attendance figures are **synthetic**.
-4. Inventory dump: [`inventory/named-urls.tsv`](inventory/named-urls.tsv) (252 named URL patterns as of this commit).
+- Navigation Option A / B / C
+- Role (Super Administrator, Program Director, Unit Director, Front Desk, Youth Counselor, limited billing, AI)
+- Theme 1–5 (preview only)
+- Desktop / Tablet / Phone
+- Screens: dashboards, permissions, family, billing, schedule audit, Parent Portal
 
-## What this branch contains
+PNG captures for GitHub review (no extra software): [`screenshots/`](screenshots/).
 
-| Path | Purpose |
-|------|---------|
-| `docs/portal-redesign-phase1/PROPOSAL.md` | Required Phase 1 deliverables 1–15 |
-| `docs/portal-redesign-phase1/wireframes/` | Interactive mockups using YEA branding |
-| `docs/portal-redesign-phase1/inventory/` | Machine-readable URL inventory |
+## Phase 1 limits (still honored)
 
-## Strict Phase 1 limits (honored)
-
-- Full redesign is **not** implemented.
-- No merge or deploy.
-- No production family, child, staff, or financial records.
-- No posting of charges; `PORTAL_BILLING_SCHEDULER` not enabled.
-- No historical ledger description changes.
-- No production migrations, late fees, email-system work, staging service, paid infrastructure, Careers / Management / Training Academy, or recruitment-account changes.
+No live redesign, no production data, no posting charges, scheduler stays off, no staging, no Careers / Management / Training Academy, no Parent Portal implementation.
