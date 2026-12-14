@@ -1161,15 +1161,15 @@ GUIDES = {
         "steps": [
             {
                 "title": "Recurring billing preview",
-                "body": "Use Recurring billing preview for the full dry-run of weekly, biweekly, and monthly plans. Choose Manual due-charge execution or Unattended scheduler — they have different overdue and period limits. This is not the manual bulk charge preview. Filters, totals, and pages show every matching row; nothing is cut off at 50.",
+                "body": "Use Recurring billing preview for the full dry-run of weekly, biweekly, and monthly plans. Choose Manual due-charge execution or Unattended scheduler — they have different overdue and period limits. Eligible-to-post totals are the net this mode would write today. Review, skipped, duplicate, error, zero-copay, and future estimate amounts are listed separately. This is not the manual bulk charge preview. Filters, totals, and pages show every matching row; nothing is cut off at 50.",
             },
             {
                 "title": "Currently due vs future",
-                "body": "Currently due rows would post if you used Post due charges or the matching scheduler run today. Future scheduled rows are the next period that is not due yet.",
+                "body": "Currently due rows would post if you used Post due charges or the matching scheduler run today. Future estimate rows are the next period that is not due yet and may change before that date.",
             },
             {
                 "title": "Billing exceptions",
-                "body": "Review missing plans, automatic billing that is off, missing dates, overdue plans, missing or expired 4Cs authorizations, and plan amounts that do not match the current authorization. A $0.00 4Cs copay is legitimate when the current authorization says so. Suspended and withdrawn members are excluded from billing, not treated as missing plans.",
+                "body": "Review missing plans, an active program without a corresponding plan, automatic billing that is off, missing dates, overdue plans, missing or expired 4Cs authorizations, and plan amounts that do not match the current authorization. A $0.00 4Cs copay is legitimate when the current authorization says so. Suspended and withdrawn members are excluded from billing, not treated as missing plans.",
             },
             {
                 "title": "Post due charges",

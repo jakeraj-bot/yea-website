@@ -91,7 +91,7 @@
           <select id="rb-status" name="rb_status" class="portal-select">
             <option value="">All statuses</option>
             <option value="due"{% if recurring_filter.status == 'due' %} selected{% endif %}>Currently due</option>
-            <option value="future"{% if recurring_filter.status == 'future' %} selected{% endif %}>Future scheduled</option>
+            <option value="future"{% if recurring_filter.status == 'future' %} selected{% endif %}>Future estimate</option>
             <option value="would_post"{% if recurring_filter.status == 'would_post' %} selected{% endif %}>Would post</option>
             <option value="zero_copay"{% if recurring_filter.status == 'zero_copay' %} selected{% endif %}>Zero copay</option>
             <option value="skipped"{% if recurring_filter.status == 'skipped' %} selected{% endif %}>Skipped</option>
@@ -113,14 +113,14 @@
       <div class="portal-rb-results">
         <p class="form-note"><strong>{{ recurring_preview.mode_label }}</strong> — {{ recurring_preview.mode_note }} Results are read-only.</p>
         <div class="portal-stat-row portal-stat-row--colorful">
-          <div class="portal-stat"><span class="portal-stat-label">Rows</span><strong class="portal-stat-value">{{ recurring_preview.filtered_count }}</strong></div>
-          <div class="portal-stat"><span class="portal-stat-label">Currently due</span><strong class="portal-stat-value">${{ recurring_preview.totals.due_amount }}</strong></div>
-          <div class="portal-stat"><span class="portal-stat-label">Future scheduled</span><strong class="portal-stat-value">${{ recurring_preview.totals.future_amount }}</strong></div>
-          <div class="portal-stat"><span class="portal-stat-label">Weekly</span><strong class="portal-stat-value">{{ recurring_preview.totals.weekly_count }} · ${{ recurring_preview.totals.weekly_amount }}</strong></div>
-          <div class="portal-stat"><span class="portal-stat-label">Biweekly</span><strong class="portal-stat-value">{{ recurring_preview.totals.biweekly_count }} · ${{ recurring_preview.totals.biweekly_amount }}</strong></div>
-          <div class="portal-stat"><span class="portal-stat-label">Monthly</span><strong class="portal-stat-value">{{ recurring_preview.totals.monthly_count }} · ${{ recurring_preview.totals.monthly_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Eligible to post</span><strong class="portal-stat-value">${{ recurring_preview.totals.posting_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Future estimates</span><strong class="portal-stat-value">${{ recurring_preview.totals.future_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Needs review</span><strong class="portal-stat-value">${{ recurring_preview.totals.review_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Weekly posting</span><strong class="portal-stat-value">{{ recurring_preview.totals.weekly_count }} · ${{ recurring_preview.totals.weekly_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Biweekly posting</span><strong class="portal-stat-value">{{ recurring_preview.totals.biweekly_count }} · ${{ recurring_preview.totals.biweekly_amount }}</strong></div>
+          <div class="portal-stat"><span class="portal-stat-label">Monthly posting</span><strong class="portal-stat-value">{{ recurring_preview.totals.monthly_count }} · ${{ recurring_preview.totals.monthly_amount }}</strong></div>
         </div>
-        <p class="form-note">Would post {{ recurring_preview.would_post_count }} · zero copay {{ recurring_preview.zero_copay_count }} · skipped {{ recurring_preview.skipped_count }} · review {{ recurring_preview.review_count }} · errors {{ recurring_preview.error_count }} · duplicate-prevented {{ recurring_preview.duplicate_count }}. Showing {{ recurring_preview.page.start_index }}–{{ recurring_preview.page.end_index }} of {{ recurring_preview.page.total }} (page {{ recurring_preview.page.page }} of {{ recurring_preview.page.pages }}). Nothing is truncated silently.</p>
+        <p class="form-note">Eligible to post is the net this mode would write today ({{ recurring_preview.totals.posting_period_count }} period(s) · {{ recurring_preview.totals.posting_member_count }} member(s) · {{ recurring_preview.totals.posting_plan_count }} plan(s)). Review ${{ recurring_preview.totals.review_amount }}, skipped ${{ recurring_preview.totals.skipped_amount }}, duplicate-prevented ${{ recurring_preview.totals.duplicate_amount }}, errors ${{ recurring_preview.totals.error_amount }}, and zero-copay ${{ recurring_preview.totals.zero_copay_amount }} are listed separately and are not included in that posting total. Future estimates may change before their scheduled dates. {{ recurring_preview.totals.period_count }} period row(s) · {{ recurring_preview.totals.member_count }} unique member(s) · {{ recurring_preview.totals.plan_count }} unique plan(s). Would post {{ recurring_preview.would_post_count }} · zero copay {{ recurring_preview.zero_copay_count }} · skipped {{ recurring_preview.skipped_count }} · review {{ recurring_preview.review_count }} · errors {{ recurring_preview.error_count }} · duplicate-prevented {{ recurring_preview.duplicate_count }}. Showing {{ recurring_preview.page.start_index }}–{{ recurring_preview.page.end_index }} of {{ recurring_preview.page.total }} (page {{ recurring_preview.page.page }} of {{ recurring_preview.page.pages }}). Nothing is truncated silently.</p>
         <div class="portal-table-wrap">
           <table class="portal-table portal-table--compact">
             <thead>
@@ -144,7 +144,10 @@
             <tbody>
               {% for row in recurring_preview.rows %}
               <tr class="portal-rb-row portal-rb-row--{{ row.status }} portal-rb-row--{{ row.due_kind }}">
-                <td><span class="portal-status {% if row.due_kind == 'due' %}portal-status-past-due{% else %}portal-status-upcoming{% endif %}">{{ row.due_label }}</span></td>
+                <td>
+                  <span class="portal-status {% if row.due_kind == 'due' %}portal-status-past-due{% else %}portal-status-upcoming{% endif %}">{{ row.due_label }}</span>
+                  {% if row.is_estimate %}<p class="form-note">May change before posting</p>{% endif %}
+                </td>
                 <td>
                   {{ row.family }}<br>
                   <strong>{{ row.child }}</strong><br>
@@ -218,6 +221,7 @@
             <option value="zero_copay"{% if exception_filter.kind == 'zero_copay' %} selected{% endif %}>Legitimate zero-dollar copay</option>
             <option value="auth_plan_mismatch"{% if exception_filter.kind == 'auth_plan_mismatch' %} selected{% endif %}>4Cs authorization vs plan</option>
             <option value="excluded_suspended"{% if exception_filter.kind == 'excluded_suspended' %} selected{% endif %}>Suspended — excluded</option>
+            <option value="program_no_plan"{% if exception_filter.kind == 'program_no_plan' %} selected{% endif %}>Active program has no billing plan</option>
             <option value="excluded_withdrawn"{% if exception_filter.kind == 'excluded_withdrawn' %} selected{% endif %}>Withdrawn — excluded</option>
           </select>
         </div>

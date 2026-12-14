@@ -2285,6 +2285,7 @@ def _uses_4cs_for(child, target):
 
 def _older_unposted_review_row(child, target, period):
     return _charge_result_row(
+        **_identity_kwargs(child, target),
         family=child.family.name,
         child=child.name,
         program=_plan_program_label(_label_source(child, target)),
@@ -2315,6 +2316,7 @@ def _4cs_period_row(child, target, period, profile, status, posting_date):
         )
     ) or _plan_program_label(labeled)
     base = {
+        **_identity_kwargs(child, target),
         "family": child.family.name,
         "child": child.name,
         "program": program,
@@ -2442,6 +2444,8 @@ def _walk_due_periods(child, target, today, max_periods, persist=False):
             _advance_regular_preview(state, preview, posting_date)
         items.append(preview)
         periods += 1
+    for item in items:
+        attach_charge_identity(item, child, target)
     return items
 
 
@@ -2486,6 +2490,32 @@ def plan_program_is_billable(plan):
     return any(app.is_active for app in apps)
 
 
+def _plan_identity_pk(child, target=None):
+    plan = _plan_row_of(target) if target is not None else None
+    if plan is None and isinstance(target, PortalChildBillingPlan):
+        plan = target
+    if plan is None and child is not None:
+        plan = primary_billing_plan(child)
+    return getattr(plan, "pk", None)
+
+
+def _identity_kwargs(child, target=None):
+    """Stable database ids for preview/execution rows. Names stay for display."""
+    family = getattr(child, "family", None) if child is not None else None
+    return {
+        "family_id": getattr(family, "pk", None),
+        "child_id": getattr(child, "pk", None),
+        "plan_id": _plan_identity_pk(child, target),
+    }
+
+
+def attach_charge_identity(item, child, target=None):
+    for key, value in _identity_kwargs(child, target).items():
+        if value is not None:
+            item[key] = value
+    return item
+
+
 def _charge_result_row(**kwargs):
     amount = kwargs.get("amount")
     discount = kwargs.get("discount")
@@ -2493,6 +2523,9 @@ def _charge_result_row(**kwargs):
     return {
         "family": kwargs.get("family") or "",
         "child": kwargs.get("child") or "",
+        "family_id": kwargs.get("family_id"),
+        "child_id": kwargs.get("child_id"),
+        "plan_id": kwargs.get("plan_id"),
         "program": kwargs.get("program") or "",
         "plan": kwargs.get("plan") or "",
         "cadence": kwargs.get("cadence") or "",
@@ -2536,6 +2569,7 @@ def _preview_regular_plan_charge(child, target, today):
         infer_program_key(getattr(labeled, "description", ""), program_key=getattr(labeled, "program_key", ""))
     ) or _plan_program_label(labeled)
     base = {
+        **_identity_kwargs(child, target),
         "family": child.family.name,
         "child": child.name,
         "program": program,
@@ -2646,6 +2680,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
         if primary and not plan_program_is_billable(primary):
             items.append(
                 _charge_result_row(
+                    **_identity_kwargs(due_child, primary),
                     family=due_child.family.name,
                     child=due_child.name,
                     plan=due_child.billing_plan,
@@ -2656,11 +2691,15 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
             continue
         if _due_date_is_stale(due_child.next_charge_date, today, stale_days):
             items.append(
-                _stale_due_row(
-                    family=due_child.family.name,
-                    child=due_child.name,
-                    plan=due_child.billing_plan,
-                    program=_plan_program_label(primary or due_child),
+                attach_charge_identity(
+                    _stale_due_row(
+                        family=due_child.family.name,
+                        child=due_child.name,
+                        plan=due_child.billing_plan,
+                        program=_plan_program_label(primary or due_child),
+                    ),
+                    due_child,
+                    primary,
                 )
             )
             continue
@@ -2673,6 +2712,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
 
             items.append(
                 _charge_result_row(
+                    **_identity_kwargs(due_child, primary),
                     family=due_child.family.name,
                     child=due_child.name,
                     plan=due_child.billing_plan,
@@ -2685,6 +2725,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
         if not plan_program_is_billable(extra_plan):
             items.append(
                 _charge_result_row(
+                    **_identity_kwargs(extra_plan.child, extra_plan),
                     family=extra_plan.child.family.name,
                     child=extra_plan.child.name,
                     program=_plan_program_label(extra_plan),
@@ -2696,11 +2737,15 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
             continue
         if _due_date_is_stale(extra_plan.next_charge_date, today, stale_days):
             items.append(
-                _stale_due_row(
-                    family=extra_plan.child.family.name,
-                    child=extra_plan.child.name,
-                    plan=extra_plan.billing_plan,
-                    program=_plan_program_label(extra_plan),
+                attach_charge_identity(
+                    _stale_due_row(
+                        family=extra_plan.child.family.name,
+                        child=extra_plan.child.name,
+                        plan=extra_plan.billing_plan,
+                        program=_plan_program_label(extra_plan),
+                    ),
+                    extra_plan.child,
+                    extra_plan,
                 )
             )
             continue
@@ -2715,6 +2760,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
 
             items.append(
                 _charge_result_row(
+                    **_identity_kwargs(extra_plan.child, extra_plan),
                     family=extra_plan.child.family.name,
                     child=extra_plan.child.name,
                     program=_plan_program_label(extra_plan),

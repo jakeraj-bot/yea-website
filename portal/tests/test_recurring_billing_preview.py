@@ -8,7 +8,9 @@ from django.urls import reverse
 
 from portal.agency_services import save_agency_member
 from portal.agency_weeks import get_program_calendar, sync_program_months, sync_program_weeks
+from enrollment.models import EnrollmentApplication
 from portal.billing_preview import (
+    _cadence_totals,
     build_billing_exceptions,
     build_recurring_billing_preview,
     operational_billing_snapshot,
@@ -18,6 +20,8 @@ from portal.billing_scheduler import preview_scheduled_billing
 from portal.billing_services import (
     get_scheduled_plan_charges,
     preview_due_plan_charges,
+    preview_plan_charge,
+    run_due_plan_charges_detailed,
     update_child_billing_plan,
 )
 from portal.models import (
@@ -237,6 +241,45 @@ class RecurringBillingPreviewTests(TestCase):
         session[PORTAL_AUTH_SESSION_KEY] = area
         session.save()
 
+    def _make_app(self, family, child, *, program="after_school", is_active=True):
+        first, _, last = child.name.partition(" ")
+        return EnrollmentApplication.objects.create(
+            program=program,
+            program_location="school_18",
+            family_name=family.name,
+            primary_email=f"{family.slug}@example.com",
+            home_address="1 Main St",
+            primary_first_name="Pat",
+            primary_last_name=family.name,
+            primary_gender="female",
+            primary_language="english",
+            primary_relationship="mother",
+            primary_phone="555-0100",
+            primary_phone_type="cell",
+            primary_text_subscription="yes",
+            primary_email_subscription="yes",
+            primary_email_address=f"{family.slug}@example.com",
+            primary_authorized_pickup="yes",
+            student_first_name=first,
+            student_last_name=last or family.name,
+            student_gender="female",
+            student_dob=date(2016, 1, 1),
+            student_language="english",
+            student_ethnicity="unknown",
+            student_race="unknown",
+            student_grade="3",
+            student_school=child.school or "School 18",
+            health_statement="good_health",
+            membership_fee_agreed="no",
+            payment_method="private_pay",
+            payment_plan="weekly",
+            payment_plan_signature="Pat",
+            payment_plan_signed_date=date(2026, 8, 1),
+            status="approved",
+            is_active=is_active,
+            portal_family=family,
+        )
+
     def test_weekly_biweekly_monthly_and_additional_plans_are_included(self):
         result = build_recurring_billing_preview(today=self.today, mode="command")
         names = {(row["family"], row["child"], row["cadence_key"], row["plan_role"]) for row in result["rows"]}
@@ -344,7 +387,8 @@ class RecurringBillingPreviewTests(TestCase):
         self.assertContains(page, "Ada Rivera")
         self.assertContains(page, "Mei Chen")
         self.assertContains(page, "Currently due")
-        self.assertContains(page, "Future scheduled")
+        self.assertContains(page, "Future estimate")
+        self.assertContains(page, "Eligible to post")
         self.assertContains(page, "Post bulk charges")
         self.assertNotContains(page, "charge(s) ready to post")
         self.assertContains(page, "Post all due recurring charges now")
@@ -622,3 +666,148 @@ class RecurringBillingPreviewTests(TestCase):
         self.assertEqual(len(page["preview_items"]), len(service.items))
         self.assertEqual(page["trigger"], "command")
         self.assertTrue(page["is_preview"])
+
+    def test_duplicate_names_and_similar_plans_use_stable_ids(self):
+        twin_family = PortalFamily.objects.create(
+            unit=self.unit, slug="jacobs-twin", name="Jacobs", billing_type="Private pay", status="Active"
+        )
+        twin = self._make_child(
+            "Jordan Jacobs",
+            "Weekly",
+            "55.00",
+            family=twin_family,
+            next_charge_date=self.today,
+            description="After-care",
+            program_key="after_school",
+        )
+        with patch("portal.billing_services.timezone.localdate", return_value=self.today):
+            update_child_billing_plan(
+                self.family,
+                "Jordan Jacobs",
+                "Weekly",
+                amount="33.00",
+                billing_type="Private pay",
+                auto_charge=True,
+                next_charge_date=self.today,
+                charge_weekday=3,
+                description="After-care",
+                program_key="after_school",
+                create_new=True,
+                skip_due_post=True,
+            )
+        extra = PortalChildBillingPlan.objects.filter(child=self.weekly, description="After-care").exclude(
+            sort_order=1
+        ).last()
+        primary = PortalChildBillingPlan.objects.filter(child=self.weekly, sort_order=1).first()
+        twin_plan = PortalChildBillingPlan.objects.filter(child=twin, sort_order=1).first()
+        result = build_recurring_billing_preview(today=self.today, mode="command")
+        by_plan = {row["plan_id"]: row for row in result["rows"] if row.get("plan_id")}
+        self.assertIn(primary.pk, by_plan)
+        self.assertIn(extra.pk, by_plan)
+        self.assertIn(twin_plan.pk, by_plan)
+        self.assertEqual(by_plan[primary.pk]["child_id"], self.weekly.pk)
+        self.assertEqual(by_plan[twin_plan.pk]["child_id"], twin.pk)
+        self.assertEqual(by_plan[twin_plan.pk]["family_id"], twin_family.pk)
+        self.assertNotEqual(by_plan[primary.pk]["child_id"], by_plan[twin_plan.pk]["child_id"])
+        self.assertEqual(by_plan[extra.pk]["child_id"], self.weekly.pk)
+        self.assertNotEqual(by_plan[primary.pk]["plan_id"], by_plan[extra.pk]["plan_id"])
+        for item in result["preview_items"]:
+            if item.get("plan_id") == extra.pk:
+                self.assertEqual(item.get("child_id"), self.weekly.pk)
+
+    def test_totals_exclude_review_and_match_posted_ledger(self):
+        synthetic = [
+            {
+                "status": "would_post",
+                "due_kind": "due",
+                "duplicate": False,
+                "final_amount": "70.00",
+                "cadence_key": "weekly",
+                "child_id": 1,
+                "plan_id": 10,
+            },
+            {
+                "status": "review",
+                "due_kind": "due",
+                "duplicate": False,
+                "final_amount": "200.00",
+                "cadence_key": "monthly",
+                "child_id": 2,
+                "plan_id": 20,
+            },
+            {
+                "status": "would_post",
+                "due_kind": "future",
+                "duplicate": False,
+                "final_amount": "40.00",
+                "cadence_key": "weekly",
+                "child_id": 3,
+                "plan_id": 30,
+            },
+            {
+                "status": "zero_copay",
+                "due_kind": "due",
+                "duplicate": False,
+                "final_amount": "0.00",
+                "cadence_key": "weekly",
+                "child_id": 4,
+                "plan_id": 40,
+            },
+        ]
+        totals = _cadence_totals(synthetic)
+        self.assertEqual(totals["posting_amount"], "70.00")
+        self.assertEqual(totals["review_amount"], "200.00")
+        self.assertEqual(totals["future_amount"], "40.00")
+        self.assertEqual(totals["zero_copay_amount"], "0.00")
+        self.assertEqual(totals["weekly_count"], 1)
+        self.assertEqual(totals["monthly_count"], 0)
+        self.assertEqual(totals["posting_period_count"], 1)
+        self.assertEqual(totals["period_count"], 4)
+        self.assertEqual(totals["member_count"], 4)
+        preview = build_recurring_billing_preview(today=self.today, mode="command")
+        posting = Decimal(preview["totals"]["posting_amount"])
+        self.assertGreater(posting, Decimal("0.00"))
+        before_pks = set(PortalLedgerEntry.objects.values_list("pk", flat=True))
+        with patch("portal.billing_services.timezone.localdate", return_value=self.today):
+            run_due_plan_charges_detailed(today=self.today, source="command")
+        created = PortalLedgerEntry.objects.exclude(pk__in=before_pks)
+        net = sum((entry.amount for entry in created), Decimal("0.00"))
+        self.assertEqual(net, posting)
+
+    def test_inactive_program_future_row_is_not_eligible(self):
+        future_child = self.future
+        primary = PortalChildBillingPlan.objects.filter(child=future_child, sort_order=1).first()
+        self._make_app(self.future_family, future_child, program="after_school", is_active=False)
+        result = build_recurring_billing_preview(today=self.today, mode="command")
+        rows = [row for row in result["rows"] if row.get("child_id") == future_child.pk]
+        self.assertTrue(rows)
+        self.assertTrue(all(row["status"] != "would_post" for row in rows), rows)
+        self.assertTrue(any("not billable" in (row.get("reason") or "").lower() for row in rows), rows)
+        self.assertTrue(all(row.get("plan_id") == primary.pk for row in rows if row.get("plan_id")))
+
+    def test_future_plan_error_does_not_hide_other_plans(self):
+        original = preview_plan_charge
+
+        def _boom(child, target, today=None):
+            if child.pk == self.future.pk:
+                raise RuntimeError("password=super-secret token=abc")
+            return original(child, target, today=today)
+
+        with patch("portal.billing_preview.preview_plan_charge", side_effect=_boom):
+            result = build_recurring_billing_preview(today=self.today, mode="command")
+        future_rows = [row for row in result["rows"] if row.get("child_id") == self.future.pk]
+        other_due = [row for row in result["rows"] if row.get("child_id") == self.weekly.pk]
+        self.assertTrue(future_rows)
+        self.assertTrue(all(row["status"] == "error" for row in future_rows), future_rows)
+        self.assertTrue(all("password" not in (row.get("reason") or "").lower() for row in future_rows))
+        self.assertTrue(other_due)
+        self.assertTrue(any(row["status"] == "would_post" for row in other_due), other_due)
+
+    def test_program_without_plan_is_flagged_without_false_no_plan(self):
+        self._make_app(self.biweekly_family, self.biweekly, program="after_school", is_active=True)
+        self._make_app(self.biweekly_family, self.biweekly, program="before_care", is_active=True)
+        exceptions = build_billing_exceptions(today=self.today)
+        kinds = {(row["child"], row["kind"]) for row in exceptions["rows"]}
+        self.assertIn(("Ada Rivera", "program_no_plan"), kinds)
+        self.assertNotIn(("Ada Rivera", "no_plan"), kinds)
+        self.assertNotIn(("Cam Diaz", "no_plan"), kinds)

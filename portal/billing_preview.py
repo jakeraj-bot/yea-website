@@ -15,17 +15,22 @@ from django.utils import timezone
 
 from .agency_weeks import cadence_key, typical_parent_period_amount
 from .billing_programs import PROGRAM_KEY_CHOICES, infer_program_key, program_label
-from .billing_scheduler import preview_scheduled_billing
+from .billing_scheduler import preview_scheduled_billing, public_plan_exception_reason
 from .billing_services import (
+    _charge_result_row,
+    _identity_kwargs,
     _plan_program_label,
     _plan_row_of,
     active_scholarship_for_plan,
     agency_profile_covering,
+    attach_charge_identity,
+    child_can_receive_recurring_charges,
+    plan_program_is_billable,
     plan_uses_4cs_copay,
     preview_plan_charge,
     primary_billing_plan,
 )
-from .member_admin import is_placeholder_unit
+from .member_admin import _matching_child_applications, is_placeholder_unit
 from .models import PortalAgencyProfile, PortalChild, PortalChildBillingPlan, PortalFamily
 from .unit_visibility import unit_label_for_child
 
@@ -57,11 +62,12 @@ STATUS_LABELS = {
 
 DUE_LABELS = {
     "due": "Currently due",
-    "future": "Future scheduled",
+    "future": "Future estimate",
 }
 
 EXCEPTION_LABELS = {
     "no_plan": "No appropriate billing plan",
+    "program_no_plan": "Active program has no billing plan",
     "auto_off": "Automatic billing is not configured",
     "missing_next_date": "Missing next charge date",
     "overdue": "Overdue billing plan",
@@ -75,6 +81,7 @@ EXCEPTION_LABELS = {
 
 EXCEPTION_SEVERITY = {
     "no_plan": "error",
+    "program_no_plan": "warning",
     "auto_off": "warning",
     "missing_next_date": "warning",
     "overdue": "warning",
@@ -180,28 +187,45 @@ def _child_index():
         .prefetch_related("billing_plans", "agency_profiles")
         .all()
     )
-    return {(child.family.name, child.name): child for child in children}
+    return {child.pk: child for child in children}
+
+
+def _plan_pk(plan):
+    return getattr(plan, "pk", None)
+
+
+def _row_identity(child, plan=None, item=None):
+    child_id = getattr(child, "pk", None) if child is not None else None
+    plan_id = _plan_pk(plan)
+    if item:
+        child_id = item.get("child_id") or child_id
+        plan_id = item.get("plan_id") or plan_id
+    return (child_id, plan_id)
 
 
 def _matching_plan(child, item):
+    """Resolve a preview item to a plan. Prefer plan_id; never merge similar plans."""
+    if child is None:
+        return None
     plans = list(child.billing_plans.all())
+    plan_id = item.get("plan_id") if item else None
+    if plan_id:
+        for plan in plans:
+            if plan.pk == plan_id:
+                return plan
+        return PortalChildBillingPlan.objects.filter(pk=plan_id, child=child).first()
     if not plans:
         return primary_billing_plan(child)
     program = (item.get("program") or "").strip().lower()
     cadence = cadence_key(item.get("cadence") or item.get("plan") or "")
-    ranked = []
+    exact = []
     for plan in plans:
         label = (_plan_program_label(plan) or "").strip().lower()
-        score = 0
-        if program and (program == label or program in label or label in program):
-            score += 3
-        if cadence and cadence_key(plan.billing_plan) == cadence:
-            score += 1
-        ranked.append((score, plan.sort_order, plan.pk, plan))
-    ranked.sort(key=lambda row: (-row[0], row[1], row[2]))
-    if ranked and ranked[0][0] > 0:
-        return ranked[0][3]
-    return primary_billing_plan(child) or plans[0]
+        if program and program == label and cadence and cadence_key(plan.billing_plan) == cadence:
+            exact.append(plan)
+    if len(exact) == 1:
+        return exact[0]
+    return None
 
 
 def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
@@ -241,6 +265,10 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
                     original = _money_text(copay)
     if not row.get("copay") and plan is not None and child is not None and plan_uses_4cs_copay(child, plan):
         row["copay"] = row.get("amount") or original
+    if due_kind == "future":
+        estimate_note = "Future estimate — amount may change before the scheduled posting date."
+        if estimate_note not in (row.get("reason") or ""):
+            row["reason"] = " ".join(part for part in (row.get("reason") or "", estimate_note) if part)
     net = _net_amount(row)
     cadence = cadence_key(row.get("cadence") or row.get("plan") or "")
     status = row.get("status") or ""
@@ -255,11 +283,19 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
             "plan_role_label": "Additional plan" if plan_role == "additional" else "Primary plan",
             "original_amount": original,
             "next_charge_date": next_date,
+            "family_id": getattr(getattr(child, "family", None), "pk", None) if child is not None else row.get("family_id"),
+            "child_id": getattr(child, "pk", None) if child is not None else row.get("child_id"),
+            "plan_id": _plan_pk(plan) or row.get("plan_id"),
             "due_kind": due_kind,
             "due_label": DUE_LABELS.get(due_kind, due_kind),
+            "is_estimate": due_kind == "future",
             "cadence_key": cadence,
             "cadence_label": CADENCE_LABELS.get(cadence, row.get("cadence") or row.get("plan") or "—"),
-            "status_label": STATUS_LABELS.get(status, status or "—"),
+            "status_label": (
+                "Estimate"
+                if due_kind == "future" and status == "would_post"
+                else STATUS_LABELS.get(status, status or "—")
+            ),
             "duplicate_label": "Duplicate prevented" if row.get("duplicate") else "Not a duplicate",
             "final_amount": f"{net:.2f}",
             "program_key": program_key or infer_program_key(row.get("program") or ""),
@@ -269,9 +305,9 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
     return row
 
 
-def _future_targets(today):
+def _future_charge_children(today):
     has_4cs = Exists(PortalAgencyProfile.objects.filter(child_id=OuterRef("pk")))
-    children = list(
+    return list(
         PortalChild.objects.select_related("family", "family__unit", "unit")
         .prefetch_related("billing_plans", "agency_profiles")
         .filter(
@@ -284,36 +320,86 @@ def _future_targets(today):
             family__is_suspended=False,
         )
         .filter(Q(billing_amount__gt=0) | has_4cs)
-        .order_by("next_charge_date", "family__name", "name")
+        .order_by("next_charge_date", "family__name", "name", "pk")
     )
+
+
+def _future_extra_plans(today, primary_ids):
     extra_has_4cs = Exists(PortalAgencyProfile.objects.filter(child_id=OuterRef("child_id")))
-    extras = list(
-        PortalChildBillingPlan.objects.select_related("child", "child__family", "child__family__unit", "child__unit")
-        .prefetch_related("child__agency_profiles", "child__billing_plans")
-        .filter(
-            auto_charge=True,
-            next_charge_date__isnull=False,
-            next_charge_date__gt=today,
-            child__is_active=True,
-            child__billing_cleared=False,
-            child__family__status="Active",
-            child__family__is_suspended=False,
-        )
-        .filter(Q(billing_amount__gt=0) | extra_has_4cs)
-        .order_by("next_charge_date", "child__family__name", "child__name")
+    extras = PortalChildBillingPlan.objects.select_related(
+        "child", "child__family", "child__family__unit", "child__unit"
+    ).prefetch_related("child__agency_profiles", "child__billing_plans").filter(
+        auto_charge=True,
+        next_charge_date__isnull=False,
+        next_charge_date__gt=today,
+        child__is_active=True,
+        child__billing_cleared=False,
+        child__family__status="Active",
+        child__family__is_suspended=False,
+    ).filter(Q(billing_amount__gt=0) | extra_has_4cs).order_by(
+        "next_charge_date", "child__family__name", "child__name", "pk"
     )
+    if primary_ids:
+        extras = extras.exclude(pk__in=primary_ids)
+    return list(extras)
+
+
+def _future_targets(today):
+    """Same child/family/program eligibility as due posting, for later charge dates."""
+    children = _future_charge_children(today)
     primary_ids = set()
     targets = []
     for child in children:
+        if not child_can_receive_recurring_charges(child):
+            continue
         primary = primary_billing_plan(child)
         if primary:
             primary_ids.add(primary.pk)
         targets.append((child, primary or child))
-    for plan in extras:
+    for plan in _future_extra_plans(today, primary_ids):
+        if not child_can_receive_recurring_charges(plan.child):
+            continue
         if plan.pk in primary_ids:
             continue
         targets.append((plan.child, plan))
     return targets
+
+
+def _future_preview_item(child, target, today):
+    plan = _plan_row_of(target) or (
+        target if isinstance(target, PortalChildBillingPlan) else primary_billing_plan(child)
+    )
+    if plan is not None and not plan_program_is_billable(plan):
+        return attach_charge_identity(
+            _charge_result_row(
+                **_identity_kwargs(child, plan),
+                family=child.family.name,
+                child=child.name,
+                program=_plan_program_label(plan),
+                plan=plan.billing_plan,
+                status="skipped",
+                reason="Program is inactive or not billable.",
+                posting_date=getattr(plan, "next_charge_date", None),
+            ),
+            child,
+            plan,
+        )
+    try:
+        return preview_plan_charge(child, target, today=today)
+    except Exception as exc:
+        return attach_charge_identity(
+            _charge_result_row(
+                **_identity_kwargs(child, plan),
+                family=child.family.name,
+                child=child.name,
+                program=_plan_program_label(plan or child),
+                plan=getattr(plan or child, "billing_plan", ""),
+                status="error",
+                reason=public_plan_exception_reason(exc),
+            ),
+            child,
+            plan,
+        )
 
 
 def _filter_rows(rows, filters):
@@ -349,25 +435,70 @@ def _filter_rows(rows, filters):
     return filtered
 
 
+def _is_posting_row(row):
+    return row.get("status") == "would_post" and not row.get("duplicate") and row.get("due_kind") != "future"
+
+
+def _bucket_for_row(row):
+    if row.get("duplicate"):
+        return "duplicate"
+    status = row.get("status") or ""
+    if status in {"would_post", "review", "skipped", "error", "zero_copay"}:
+        return status
+    if row.get("due_kind") == "future":
+        return "future"
+    return status or "skipped"
+
+
 def _cadence_totals(rows):
     totals = {
         "weekly": {"count": 0, "amount": Decimal("0.00")},
         "biweekly": {"count": 0, "amount": Decimal("0.00")},
         "monthly": {"count": 0, "amount": Decimal("0.00")},
     }
-    due_amount = Decimal("0.00")
+    posting_amount = Decimal("0.00")
     future_amount = Decimal("0.00")
+    review_amount = Decimal("0.00")
+    skipped_amount = Decimal("0.00")
+    duplicate_amount = Decimal("0.00")
+    error_amount = Decimal("0.00")
+    zero_copay_amount = Decimal("0.00")
+    posting_members = set()
+    posting_plans = set()
+    all_members = set()
+    all_plans = set()
     for row in rows:
+        amount = _money(row.get("final_amount"))
+        child_id = row.get("child_id")
+        plan_id = row.get("plan_id")
+        if child_id:
+            all_members.add(child_id)
+        if plan_id:
+            all_plans.add(plan_id)
         cadence = row.get("cadence_key") or "weekly"
         if cadence not in totals:
             cadence = "weekly"
-        amount = _money(row.get("final_amount"))
-        totals[cadence]["count"] += 1
-        totals[cadence]["amount"] += amount
-        if row.get("due_kind") == "future":
+        bucket = _bucket_for_row(row)
+        if _is_posting_row(row):
+            totals[cadence]["count"] += 1
+            totals[cadence]["amount"] += amount
+            posting_amount += amount
+            if child_id:
+                posting_members.add(child_id)
+            if plan_id:
+                posting_plans.add(plan_id)
+        elif row.get("due_kind") == "future" and row.get("status") == "would_post":
             future_amount += amount
+        elif bucket == "review":
+            review_amount += amount
+        elif bucket == "duplicate":
+            duplicate_amount += amount
+        elif bucket == "error":
+            error_amount += amount
+        elif bucket == "zero_copay":
+            zero_copay_amount += amount
         else:
-            due_amount += amount
+            skipped_amount += amount
     return {
         "weekly_count": totals["weekly"]["count"],
         "weekly_amount": f"{totals['weekly']['amount']:.2f}",
@@ -375,10 +506,24 @@ def _cadence_totals(rows):
         "biweekly_amount": f"{totals['biweekly']['amount']:.2f}",
         "monthly_count": totals["monthly"]["count"],
         "monthly_amount": f"{totals['monthly']['amount']:.2f}",
-        "due_amount": f"{due_amount:.2f}",
+        "due_amount": f"{posting_amount:.2f}",
+        "posting_amount": f"{posting_amount:.2f}",
         "future_amount": f"{future_amount:.2f}",
-        "all_amount": f"{(due_amount + future_amount):.2f}",
+        "review_amount": f"{review_amount:.2f}",
+        "skipped_amount": f"{skipped_amount:.2f}",
+        "duplicate_amount": f"{duplicate_amount:.2f}",
+        "error_amount": f"{error_amount:.2f}",
+        "zero_copay_amount": f"{zero_copay_amount:.2f}",
+        "all_amount": f"{posting_amount:.2f}",
         "all_count": len(rows),
+        "period_count": len(rows),
+        "member_count": len(all_members),
+        "plan_count": len(all_plans),
+        "posting_period_count": totals["weekly"]["count"]
+        + totals["biweekly"]["count"]
+        + totals["monthly"]["count"],
+        "posting_member_count": len(posting_members),
+        "posting_plan_count": len(posting_plans),
     }
 
 
@@ -391,20 +536,22 @@ def build_recurring_billing_preview(today=None, mode=MODE_COMMAND, filters=None,
     due_rows = []
     due_keys = set()
     for item in preview.items:
-        child = children.get((item.get("family") or "", item.get("child") or ""))
-        plan = _matching_plan(child, item) if child is not None else None
+        child = children.get(item.get("child_id"))
+        plan = _matching_plan(child, item)
         row = _enrich_item(item, child=child, plan=plan, due_kind="due", today=today)
         due_rows.append(row)
-        due_keys.add((row.get("family"), row.get("child"), row.get("program_label"), row.get("cadence_key"), row.get("plan_role")))
+        due_keys.add(_row_identity(child, plan, row))
 
     future_rows = []
     for child, target in _future_targets(today):
-        item = preview_plan_charge(child, target, today=today)
-        plan = _plan_row_of(target) or (target if isinstance(target, PortalChildBillingPlan) else primary_billing_plan(child))
-        row = _enrich_item(item, child=child, plan=plan, due_kind="future", today=today)
-        key = (row.get("family"), row.get("child"), row.get("program_label"), row.get("cadence_key"), row.get("plan_role"))
+        plan = _plan_row_of(target) or (
+            target if isinstance(target, PortalChildBillingPlan) else primary_billing_plan(child)
+        )
+        key = _row_identity(child, plan)
         if key in due_keys:
             continue
+        item = _future_preview_item(child, target, today)
+        row = _enrich_item(item, child=child, plan=plan, due_kind="future", today=today)
         future_rows.append(row)
 
     all_rows = due_rows + future_rows
@@ -422,7 +569,7 @@ def build_recurring_billing_preview(today=None, mode=MODE_COMMAND, filters=None,
     counts = {
         "due": sum(1 for row in filtered if row.get("due_kind") == "due"),
         "future": sum(1 for row in filtered if row.get("due_kind") == "future"),
-        "would_post": sum(1 for row in filtered if row.get("status") == "would_post"),
+        "would_post": sum(1 for row in filtered if _is_posting_row(row)),
         "zero_copay": sum(1 for row in filtered if row.get("status") == "zero_copay"),
         "skipped": sum(1 for row in filtered if row.get("status") == "skipped"),
         "review": sum(1 for row in filtered if row.get("status") == "review"),
@@ -437,9 +584,11 @@ def build_recurring_billing_preview(today=None, mode=MODE_COMMAND, filters=None,
             else "Manual due-charge execution"
         ),
         "mode_note": (
-            "Matches unattended posting: one period per plan, skip next charge dates more than 8 days overdue."
+            "Matches unattended posting: one period per plan, skip next charge dates more than 8 days overdue. "
+            "Eligible-to-post totals exclude review, skipped, duplicate, error, and future estimate rows."
             if mode == MODE_SCHEDULER
-            else "Matches Post due charges and the management command: up to 8 overdue periods, no 8-day skip."
+            else "Matches Post due charges and the management command: up to 8 overdue periods, no 8-day skip. "
+            "Eligible-to-post totals exclude review, skipped, duplicate, error, and future estimate rows."
         ),
         "today": today.isoformat(),
         "is_preview": True,
@@ -463,7 +612,7 @@ def build_recurring_billing_preview(today=None, mode=MODE_COMMAND, filters=None,
         "billing_types": sorted({row.get("billing_type") for row in all_rows if row.get("billing_type")}),
         "statuses": [
             ("due", "Currently due"),
-            ("future", "Future scheduled"),
+            ("future", "Future estimate"),
             ("would_post", "Would post"),
             ("zero_copay", "Zero copay"),
             ("skipped", "Skipped"),
@@ -474,6 +623,17 @@ def build_recurring_billing_preview(today=None, mode=MODE_COMMAND, filters=None,
         "preview_items": preview.items,
         "trigger": preview.trigger,
     }
+
+
+def _plan_is_appropriate(child, plan, today):
+    if plan is None or not (getattr(plan, "billing_plan", "") or "").strip():
+        return False
+    if plan_uses_4cs_copay(child, plan):
+        return True
+    if active_scholarship_for_plan(child, plan if getattr(plan, "pk", None) else None, today):
+        return True
+    amount = getattr(plan, "billing_amount", None)
+    return bool(amount and amount > 0)
 
 
 def _child_has_appropriate_plan(child, today):
@@ -487,16 +647,32 @@ def _child_has_appropriate_plan(child, today):
         if active_scholarship_for_plan(child, None, today):
             return True
         return bool(child.billing_amount and child.billing_amount > 0)
-    for plan in plans:
-        if not (plan.billing_plan or "").strip():
+    return any(_plan_is_appropriate(child, plan, today) for plan in plans)
+
+
+def _active_program_keys(child):
+    keys = []
+    seen = set()
+    for app in _matching_child_applications(child):
+        if not getattr(app, "is_active", False):
             continue
-        if plan_uses_4cs_copay(child, plan):
-            return True
-        if active_scholarship_for_plan(child, plan, today):
-            return True
-        if plan.billing_amount and plan.billing_amount > 0:
-            return True
-    return False
+        key = (app.program or "").strip()
+        if key and key not in seen:
+            seen.add(key)
+            keys.append(key)
+    return keys
+
+
+def _plans_covering_program(child, program_key):
+    matched = []
+    unkeyed = []
+    for plan in child.billing_plans.all():
+        key = infer_program_key(plan.description, program_key=plan.program_key)
+        if key == program_key:
+            matched.append(plan)
+        elif not key:
+            unkeyed.append(plan)
+    return matched, unkeyed
 
 
 def _exception_row(child, kind, reason, plan=None, today=None):
@@ -536,6 +712,10 @@ def _exception_row(child, kind, reason, plan=None, today=None):
         "family_status": family_status,
         "reason": reason,
         "legitimate_zero_copay": kind == "zero_copay",
+        "family_id": child.family_id,
+        "child_id": child.pk,
+        "plan_id": getattr(plan, "pk", None),
+        "severity_is_confirmed": EXCEPTION_SEVERITY.get(kind) == "error",
     }
 
 
@@ -682,7 +862,26 @@ def build_billing_exceptions(today=None, filters=None, page=1, page_size=PAGE_SI
         if (family.status or "Active") != "Active":
             continue
         plans = list(child.billing_plans.all())
-        if not _child_has_appropriate_plan(child, today):
+        active_programs = _active_program_keys(child)
+        if active_programs:
+            for program_key in active_programs:
+                matched, unkeyed = _plans_covering_program(child, program_key)
+                if matched:
+                    continue
+                if len(active_programs) == 1 and unkeyed:
+                    continue
+                rows.append(
+                    _exception_row(
+                        child,
+                        "program_no_plan",
+                        (
+                            f"{program_label(program_key) or program_key} is an active enrollment "
+                            "without a corresponding billing plan. This is a review item, not an automatic repair."
+                        ),
+                        today=today,
+                    )
+                )
+        if not _child_has_appropriate_plan(child, today) and not active_programs:
             rows.append(
                 _exception_row(
                     child,
@@ -692,10 +891,19 @@ def build_billing_exceptions(today=None, filters=None, page=1, page_size=PAGE_SI
                 )
             )
             continue
+        if not _child_has_appropriate_plan(child, today) and active_programs and not plans:
+            rows.append(
+                _exception_row(
+                    child,
+                    "no_plan",
+                    "Active member has no private-pay, scholarship, or 4Cs billing plan that can be billed.",
+                    today=today,
+                )
+            )
         if plans:
             for plan in plans:
                 rows.extend(_plan_exception_rows(child, plan, today))
-        else:
+        elif not active_programs:
             placeholder = type(
                 "PlanLike",
                 (),
