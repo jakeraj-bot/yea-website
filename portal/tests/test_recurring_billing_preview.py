@@ -24,6 +24,7 @@ from portal.billing_services import (
     run_due_plan_charges_detailed,
     update_child_billing_plan,
 )
+from portal.admin_config import save_scholarship_fund
 from portal.models import (
     PortalAgencyProfile,
     PortalChild,
@@ -31,6 +32,7 @@ from portal.models import (
     PortalFamily,
     PortalLedgerEntry,
     PortalParentAccount,
+    PortalScholarshipAssignment,
     PortalStaffAccount,
     PortalUnit,
 )
@@ -811,3 +813,73 @@ class RecurringBillingPreviewTests(TestCase):
         self.assertIn(("Ada Rivera", "program_no_plan"), kinds)
         self.assertNotIn(("Ada Rivera", "no_plan"), kinds)
         self.assertNotIn(("Cam Diaz", "no_plan"), kinds)
+
+    def test_4cs_scholarship_preview_uses_net_family_charge(self):
+        """F-01: preview net must match posting ($26.50 copay − $16.50 scholarship = $10.00)."""
+        family = PortalFamily.objects.create(
+            unit=self.unit, slug="f01", name="F01", billing_type="4Cs", status="Active"
+        )
+        child = self._make_child(
+            "F01 Kid",
+            "Weekly",
+            "26.50",
+            family=family,
+            billing_type="4Cs",
+            next_charge_date=self.today,
+            description="After-care",
+            program_key="after_school",
+        )
+        with patch("portal.billing_services.timezone.localdate", return_value=self.today):
+            save_agency_member(
+                self.unit,
+                "f01",
+                "F01 Kid",
+                "Passaic County 4Cs",
+                auth_start=date(2026, 12, 1),
+                auth_end=date(2026, 12, 31),
+                weekly_copay="26.50",
+                weekly_copay_overridden=True,
+                daily_agency_rate="22.00",
+            )
+        child.refresh_from_db()
+        child.auto_charge = True
+        child.next_charge_date = self.today
+        child.last_auto_charge_date = None
+        child.save()
+        plan = PortalChildBillingPlan.objects.filter(child=child, sort_order=1).first()
+        PortalChildBillingPlan.objects.filter(pk=plan.pk).update(
+            billing_kind="4cs",
+            auto_charge=True,
+            next_charge_date=self.today,
+            last_auto_charge_date=None,
+            billing_amount=Decimal("26.50"),
+        )
+        fund = save_scholarship_fund({"name": "YEA General Scholarship", "description": "Need-based"})
+        PortalScholarshipAssignment.objects.create(
+            child=child,
+            billing_plan=plan,
+            fund=fund,
+            full_rate=Decimal("26.50"),
+            parent_amount=Decimal("10.00"),
+            status="Active",
+            start_date=date(2026, 12, 1),
+        )
+        preview = preview_due_plan_charges(today=self.today, child=child, source="command")
+        posting = [row for row in preview if row.get("status") == "would_post"]
+        self.assertEqual(len(posting), 1, preview)
+        self.assertEqual(posting[0]["amount"], "26.50")
+        self.assertEqual(posting[0]["discount"], "16.50")
+        page = build_recurring_billing_preview(today=self.today, mode="command")
+        row = next(item for item in page["rows"] if item.get("child_id") == child.pk and item.get("status") == "would_post")
+        self.assertEqual(row["final_amount"], "10.00")
+        before = operational_billing_snapshot()
+        build_recurring_billing_preview(today=self.today, mode="command")
+        self.assertEqual(operational_billing_snapshot(), before)
+        before_pks = set(PortalLedgerEntry.objects.values_list("pk", flat=True))
+        with patch("portal.billing_services.timezone.localdate", return_value=self.today):
+            run_due_plan_charges_detailed(today=self.today, child=child, source="command")
+        created = list(PortalLedgerEntry.objects.exclude(pk__in=before_pks).filter(family=family))
+        types = {(entry.entry_type, entry.amount) for entry in created}
+        self.assertIn(("charge", Decimal("26.50")), types)
+        self.assertIn(("discount", Decimal("-16.50")), types)
+        self.assertEqual(sum((entry.amount for entry in created), Decimal("0.00")), Decimal("10.00"))
