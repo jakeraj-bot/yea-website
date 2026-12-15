@@ -354,15 +354,22 @@ def describe_billing_run(run):
     return "info", "No scheduled plan charges were due."
 
 
-def preview_scheduled_billing(today=None, trigger="command"):
+def preview_scheduled_billing(today=None, trigger="command", shared_preview_week_ids=None):
     """Read-only preview using the same eligibility rules as execution.
 
     Does not create ledger entries, update plans, write PortalBillingRun rows,
     take the scheduler lock, or change 4Cs posting flags.
+
+    shared_preview_week_ids is forwarded so later 4Cs targets on the same
+    child cannot reuse contract weeks this dry-run would have posted.
     """
     from .billing_services import preview_due_plan_charges
 
-    items = preview_due_plan_charges(today=today, source=trigger)
+    items = preview_due_plan_charges(
+        today=today,
+        source=trigger,
+        shared_preview_week_ids=shared_preview_week_ids,
+    )
     return BillingPreview(items=items, trigger=trigger)
 
 

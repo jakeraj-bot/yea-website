@@ -273,10 +273,19 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
     cadence = cadence_key(row.get("cadence") or row.get("plan") or "")
     status = row.get("status") or ""
     amount_kind = row.get("amount_kind") or ""
-    if amount_kind == "gross_estimate":
-        estimate_note = "Gross copay estimate — scholarship is not applied until review and posting."
-        if estimate_note not in (row.get("reason") or ""):
-            row["reason"] = " ".join(part for part in (row.get("reason") or "", estimate_note) if part)
+    if status == "review" and not amount_kind:
+        amount_kind = "gross_estimate"
+    is_gross_estimate = amount_kind == "gross_estimate" or status == "review"
+    if is_gross_estimate:
+        estimate_note = (
+            "Gross copay estimate — not a confirmed net family obligation. "
+            "Scholarship is not applied until this period is reviewed and posted."
+        )
+        if "not a confirmed net family obligation" not in (row.get("reason") or ""):
+            row["reason"] = " ".join(
+                part for part in (row.get("reason") or "", estimate_note) if part
+            )
+        amount_kind = "gross_estimate"
     row.update(
         {
             "family_slug": family_slug or row.get("family_slug") or "",
@@ -304,10 +313,11 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
             "duplicate_label": "Duplicate prevented" if row.get("duplicate") else "Not a duplicate",
             "amount_kind": amount_kind,
             "amount_kind_label": (
-                "Gross estimate"
-                if amount_kind == "gross_estimate"
+                "Gross copay estimate — not a confirmed amount owed"
+                if is_gross_estimate
                 else ""
             ),
+            "is_gross_estimate": is_gross_estimate,
             "final_amount": f"{net:.2f}",
             "program_key": program_key or infer_program_key(row.get("program") or ""),
             "program_label": row.get("program") or program_label(program_key) or "—",
@@ -376,7 +386,7 @@ def _future_targets(today):
     return targets
 
 
-def _future_preview_item(child, target, today):
+def _future_preview_item(child, target, today, exclude_week_ids=None):
     plan = _plan_row_of(target) or (
         target if isinstance(target, PortalChildBillingPlan) else primary_billing_plan(child)
     )
@@ -396,7 +406,9 @@ def _future_preview_item(child, target, today):
             plan,
         )
     try:
-        return preview_plan_charge(child, target, today=today)
+        return preview_plan_charge(
+            child, target, today=today, exclude_week_ids=exclude_week_ids
+        )
     except Exception as exc:
         return attach_charge_identity(
             _charge_result_row(
@@ -525,6 +537,11 @@ def _cadence_totals(rows):
         "duplicate_amount": f"{duplicate_amount:.2f}",
         "error_amount": f"{error_amount:.2f}",
         "zero_copay_amount": f"{zero_copay_amount:.2f}",
+        "review_amount_kind": "gross_estimate",
+        "review_amount_note": (
+            "Gross copay estimates only — not confirmed net family obligations "
+            "and not included in eligible-to-post."
+        ),
         "all_amount": f"{posting_amount:.2f}",
         "all_count": len(rows),
         "period_count": len(rows),
@@ -542,7 +559,10 @@ def build_recurring_billing_preview(today=None, mode=MODE_COMMAND, filters=None,
     """Structured dry-run for the Member billing page. Does not write."""
     today = today or timezone.localdate()
     mode = parse_preview_mode(mode)
-    preview = preview_scheduled_billing(today=today, trigger=mode)
+    consumed_by_child = {}
+    preview = preview_scheduled_billing(
+        today=today, trigger=mode, shared_preview_week_ids=consumed_by_child
+    )
     children = _child_index()
     due_rows = []
     due_keys = set()
@@ -561,7 +581,12 @@ def build_recurring_billing_preview(today=None, mode=MODE_COMMAND, filters=None,
         key = _row_identity(child, plan)
         if key in due_keys:
             continue
-        item = _future_preview_item(child, target, today)
+        item = _future_preview_item(
+            child,
+            target,
+            today,
+            exclude_week_ids=consumed_by_child.setdefault(child.pk, set()),
+        )
         row = _enrich_item(item, child=child, plan=plan, due_kind="future", today=today)
         future_rows.append(row)
 

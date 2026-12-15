@@ -54,7 +54,15 @@ Correction: `_MutableChargeTarget` tracks consumed week ids in memory and passes
 
 ### Older 4Cs monthly review rows
 
-Unposted older months stay `status=review` and are excluded from eligible-to-post totals. Discount is **not** invented. Amount is labeled a **gross copay estimate**.
+Unposted older months stay `status=review` and are excluded from eligible-to-post totals. Discount is **not** invented. Amount is labeled a **gross copay estimate — not a confirmed net family obligation**. Aggregate “Needs review” is the sum of those gross estimates only.
+
+### Two 4Cs plans on the same child reused contract weeks in preview
+
+Contract weeks live on the child’s authorizations, not on the billing plan. Posting marks `parent_posted` globally, so a second 4Cs plan (primary + additional, or two overlapping 4Cs targets) cannot bill the same week twice.
+
+Dry-run consumption was per `_MutableChargeTarget`. Two due 4Cs plans could both preview the same weeks and overstate eligible-to-post.
+
+Correction: preview shares an in-memory week-id set **per child** across primary, additional, catch-up, and future-estimate walks. Invalid dual-4Cs configurations no longer inflate posting totals. Mixed private + 4Cs is unchanged (different charge kinds). No new funding policy was invented.
 
 ---
 
@@ -112,13 +120,22 @@ Month-end posting dates already bill the **following** month (`billing_month_dat
 
 Closed weeks: calendar Thursday count and billable program weeks are different. A fully closed October week drops billable count 5 → 4 ($350 → $280). Partial-week amount policy is unchanged (weekly copay is not pro-rated by remaining days unless already encoded).
 
-### New Year week — do not silently change
+### New Year week — known discrepancy, later policy correction
 
-Week of 12/28/2026–1/1/2027 has **Thursday 12/31/2026**. Jakera’s Thursday rule assigns that week to **December**. Existing code treats a week that crosses New Year as **January** so “December is not padded with January days.”
+Jakera confirms: the Thursday of the program week owns the month, **including New Year transitions**. Month ownership is not the same as billable-week eligibility.
 
-Engine result with that exception: December 2026 **4** billable weeks; January 2027 **5** (gains the crossing week). Pure Thursday counts: December **5**, January **4**.
+**CC Week 17, December 28, 2026–January 1, 2027** is fully closed and nonbillable. Thursday is December 31. Calendar ownership under the confirmed Thursday rule is **December**. It generates **no tuition**.
 
-**Question for Jakera:** Should the New Year-crossing week follow the Thursday rule (December) or keep the documented January exception? This PR does not change it.
+Existing code still treats a week that *crosses New Year* as **January** (`default_month_key_for_span`). That is a documented discrepancy. This PR does not change historical periods or stored schedules.
+
+| | Thursday rule (confirmed) | Existing engine (unchanged) | Closed CC Week 17 |
+|--|--|--|--|
+| Open crossing week | December | January | n/a |
+| Closed CC Week 17 | December, $0 | January, $0 | Not in either month’s billable list |
+
+When the week is closed, both month assignments produce $0 tuition. The ownership bug only changes which month an *open* crossing week is billed in. Correct that in a later independently reviewed PR.
+
+Existing calendar generation omits fully closed weeks from billable CC numbering, so after the closure the following week’s number advances. That is current billable-week behavior, not a silent policy change.
 
 ---
 
@@ -157,7 +174,7 @@ Engine result with that exception: December 2026 **4** billable weeks; January 2
 Safe approach:
 
 1. Task Center lists missed periods from the same dry-run walk used today (read-only).
-2. Supervisor selects a **contiguous prefix** of missed periods, or explicitly confirms skipping an earlier period with a documented reason (special arrangement). Skipping without that reason is rejected.
+2. Supervisor selects a **contiguous prefix** of missed periods, or documents a decision to **waive, defer, or investigate** an earlier period. Silent schedule skipping is rejected.
 3. Execution posts selected periods in chronological order inside one locked transaction, using the existing `_walk_due_periods(..., persist=True)` primitives filtered to the chosen posting dates.
 4. After posting date D, `last_auto_charge_date` becomes D and `next_charge_date` becomes the existing cadence successor. Intermediate unselected earlier dates must not remain as `next_charge_date`.
 5. 4Cs: only mark `parent_posted` on weeks included in posted periods. Review-required months stay out of the selectable set until reviewed.
@@ -201,33 +218,145 @@ Newly confirmed policy (later enhancement PR, not this one):
 
 ---
 
-## 7. Remaining questions for Jakera
+## 7. Confirmed owner policies (this PR vs later)
 
-1. **New Year week:** Thursday 12/31/2026 vs existing January exception (see §3).
-2. **Last-day monthly post:** 11/30 currently bills **December**. Confirm that is intended when the default post date is the last calendar day.
-3. **Private weekly weekday:** Default Thursday for new plans is confirmed; may existing non-Thursday private weeklies remain?
-4. **Stored amount ≠ scholarship full rate:** Preview now matches posting (ratio on the stored charge). Should an authorized override skip scholarship, or keep the ratio?
-5. **Partial weeks / half days:** Current policy does not pro-rate weekly copay for remaining school days (half days stored only). Confirm.
-6. **Selective catch-up:** Confirm contiguous-prefix + documented skip (see §5) before implementation.
+Jakera confirmed the following. This PR **preserves** existing matching behavior and **does not** implement new schedule, rate-entry, attendance-credit, or override workflows.
+
+### Advance billing (existing monthly behavior is correct)
+
+All tuition is billed in advance.
+
+- Weekly Thursday posting for the **following** service week.
+- Biweekly Thursday posting for upcoming applicable service periods.
+- Monthly last-calendar-day posting for the **following** month (11/30 → December). Preserve this.
+
+### Monthly ownership
+
+Thursday of the program week owns the month, including New Year. Closed weeks are nonbillable even when they have a Thursday in the month. See §3 for the existing New Year exception.
+
+### Attendance (future reconciliation; not implemented here)
+
+For standard school-year tuition:
+
+- At least one day attended in the applicable program week → **full** weekly tuition.
+- Confirmed absence for the entire eligible week → **no** tuition.
+- Partial attendance is **not** prorated.
+- Fully closed program weeks are nonbillable.
+- Drop-in remains pay as you go.
+- Summer registered-week billing remains separate.
+- 4Cs must respect subsidy and authorization rules.
+
+Because billing is in advance, attendance corrections happen through **subsequent reconciliation**. Missing attendance is not proof of absence.
+
+### Existing schedules
+
+Thursday is the default for weekly and biweekly plans. Existing alternative schedules will be reviewed; approved exceptions may remain. **Do not mass-update schedules.**
+
+### Biweekly rates
+
+Future plan setup accepts the weekly rate and calculates the two-week amount, with authorized overrides. **Never automatically double existing stored biweekly period amounts.**
+
+### Scholarships and special charges
+
+Scholarships belong with the applicable regular rate and billing plan. Preserve current **proportional** posting (`parent_copay_after_scholarship`) in this PR.
+
+Future: optional scholarship application when entering a **manual or missed tuition** charge (gross, scholarship, discount, and net reviewed together). Do not auto-apply a scholarship to unrelated special fees.
+
+Future override types (document now, implement later):
+
+- **Gross charge override:** replace the calculated gross; scholarship ratio still applies unless staff uncheck scholarship.
+- **Final family obligation override:** replace the net; record the implied discount or waiver with reason/audit. Do not silently skip scholarship.
+
+### Catch-up
+
+Retain the eight-period manual cap and eight-day unattended stale-charge safeguard. Future selective catch-up is chronological, with documented waive / defer / investigate decisions. No silent schedule skipping.
 
 ---
 
-## 8. Recommended later independently reviewed PRs
+## 8. Absence-charge alerts — current capabilities (not expanded)
 
-1. **Policy enhancement:** weekly-rate biweekly entry, Thursday/last-day defaults for **new** plans, authorized override with reason/audit, read-only migration report. Do not auto-double biweekly amounts.
-2. **Selective catch-up** after Task Center + supervisory approval exist.
-3. Unified portal / Task Center / security architecture / visual redesign remain on the PR #165 track — not this branch.
-4. New Year week ownership only after Jakera answers §7.1.
+| Surface | Current behavior |
+|--|--|
+| Demo dashboard | `ABSENCE_CHARGE_ALERTS` in `portal/demo_data.py`: sample “zero attendance last week” rows, after-school enabled, summer registered-week programs excluded. |
+| Live dashboard | `get_absence_charge_alerts()` returns `feature_enabled=False`, empty families. **Not wired to attendance or the billing engine.** |
+| Waive action | `waive_absence_charge` stores `PortalWaivedAbsenceCharge` by family slug, child name, week label, and charge description. Unique together prevents a second waive of the same row. Does **not** post a ledger credit, reverse a charge, or consult scholarships. |
+| Billing engine | Recurring preview/post does **not** read attendance, waived-absence rows, or these alerts. Advance billing is independent of attendance. |
+
+Limitations: no confirmed-absence vs missing-record distinction; no plan/cadence awareness; name/slug matching rather than child/plan ids; no duplicate-credit guard against ledger; no 4Cs authorization check; waive is a flag, not a financial posting.
+
+Do **not** implement the comprehensive attendance audit engine in this PR.
 
 ---
 
-## 9. Files changed (implementation)
+## 9. Attendance reconciliation — later independent synthetic plan
 
-- `portal/billing_services.py` — 4Cs preview discount; private-pay ratio; in-memory 4Cs week consumption; review gross-estimate labeling
+Distinguish **existing behavior**, **verified defects**, **confirmed new policy**, and **future functionality**. Do not change production records.
+
+| ID | Scenario | Independent expected (confirmed policy) | Existing engine today | Future |
+|--|--|--|--|--|
+| A1 | Attends five days | Full weekly tuition | Advance charge already posted; no attendance lookup | No credit |
+| A2 | Attends one day | Full weekly tuition (not prorated) | Same | No credit |
+| A3 | Confirmed full-week absence | Zero applicable weekly tuition | Charge remains unless staff credit | Weekly net credit after confirmation |
+| A4 | Missing attendance records | Investigation, not automatic credit | No alert in live mode | Task Center investigation |
+| A5 | Entire program week closed | Zero tuition | Already excluded from billable weeks | Keep |
+| A6 | Monthly plan, one absent week | Credit that week’s net (rate × 1, then scholarship) | No auto credit | Month-level credit of one week |
+| A7 | Biweekly plan, one absent week | Credit that week’s net | No auto credit | Period-level weekly credit |
+| A8 | Before-care attendance differs from after-school | Plan-specific | Plans already separate; attendance is not | Per-plan attendance |
+| A9 | Scholarship on absent week | Reverse the **net** family obligation, not the gross | No auto reverse | Reverse charge+discount as a pair |
+| A10 | Previously applied credit | Prevent duplication | Waive table is independent of ledger | Ledger-aware duplicate guard |
+| A11 | Later attendance correction after credit | Flag for authorized review | None | Do not silently re-charge |
+| A12 | Summer registered week | Preserve existing registered-week policy | Demo alerts exclude summer | Keep separate |
+| A13 | Drop-in attendance | Existing drop-in pay-as-you-go | Drop-in is not recurring tuition | Keep |
+| A14 | 4Cs attendance and copay | Respect authorization and agency policy | Copay from contract weeks, not attendance | Agency rules before any credit |
+
+---
+
+## 10. Remaining financial policy implementation (not this PR)
+
+Confirmed but not implemented here:
+
+1. Thursday-based monthly ownership **correction**, including New Year (CC Week 17 2026–27 stays closed/$0; open crossing weeks move from January to December).
+2. Weekly-rate biweekly entry for **new** plans; never auto-double stored amounts.
+3. New-plan Thursday / last-calendar-day defaults.
+4. Legacy plan read-only migration assessment (see §6).
+5. Authorized billing overrides (gross vs final-obligation) with reason/audit.
+6. Combined manual/missed tuition charge + optional scholarship form.
+7. Attendance-to-billing reconciliation (see §9).
+8. Approved credits and reversals, including scholarship-aware nets and duplicate prevention.
+9. Selective manual catch-up with documented waive/defer/investigate.
+10. Task Center and supervisory approval integration (PR #165 track).
+
+Still open (do not invent a rule):
+
+- Existing non-Thursday private weeklies: review; approved exceptions may remain.
+- Gross override vs skipping scholarship on special charges.
+- Half-day / partial-week tuition (current: no pro-rate).
+
+---
+
+## 11. Recommended later independently reviewed PRs
+
+Keep these **separate** from this preview-accuracy PR:
+
+1. Thursday monthly ownership correction, including New Year.
+2. Weekly-rate biweekly entry + new-plan schedule defaults.
+3. Legacy plan read-only migration assessment.
+4. Authorized billing overrides (gross vs final obligation).
+5. Combined manual charge and scholarship workflow.
+6. Attendance-to-billing reconciliation + approved credits/reversals.
+7. Selective manual catch-up.
+8. Task Center and supervisory approval (with PR #165; not this branch).
+
+---
+
+## 12. Files changed (implementation)
+
+- `portal/billing_services.py` — 4Cs preview discount; private-pay ratio; shared in-memory 4Cs week consumption across targets; review gross-estimate labeling
 - `portal/agency_weeks.py` — optional `exclude_week_ids` on child period selectors
-- `portal/billing_preview.py` — surface gross-estimate label
-- `templates/portal/admin/member_billing.html` — gross-estimate note
+- `portal/billing_preview.py` — child-level week sharing into future estimates; gross-estimate labels and review totals
+- `portal/billing_scheduler.py` — forwards shared preview week ids
+- `templates/portal/admin/member_billing.html` — review totals labeled as gross estimates, not amounts owed
 - `portal/tests/test_financial_accuracy.py` — independent scenarios
-- `portal/tests/test_recurring_billing_preview.py` — F-01 regression
+- `portal/tests/test_recurring_billing_preview.py` — F-01 and review-total regressions
 - `.github/workflows/ci.yml` — include the new module in the PostgreSQL job
 - `docs/financial-accuracy/REPORT.md` — this document

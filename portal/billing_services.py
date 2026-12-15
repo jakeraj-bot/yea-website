@@ -2321,8 +2321,8 @@ def _older_unposted_review_row(child, target, period):
         reason=(
             "Older unposted 4Cs month needs administrator review and was not "
             "substituted for this scheduled charge. Amount shown is the gross "
-            "copay estimate; scholarship is not applied until this period is "
-            "reviewed and posted."
+            "copay estimate — not a confirmed net family obligation. "
+            "Scholarship is not applied until this period is reviewed and posted."
         ),
         posting_date="",
     )
@@ -2409,9 +2409,19 @@ def _advance_regular_preview(state, preview, posting_date):
     )
 
 
-def _walk_due_periods(child, target, today, max_periods, persist=False):
-    """Preview or post every period this source/mode is allowed to process."""
+def _walk_due_periods(
+    child, target, today, max_periods, persist=False, shared_preview_week_ids=None
+):
+    """Preview or post every period this source/mode is allowed to process.
+
+    shared_preview_week_ids is a mutable set of contract-week ids already
+    consumed by an earlier dry-run target on the same child. Posting marks
+    parent_posted on those weeks globally, so preview must share the set
+    across primary and additional 4Cs plans. The set is never written.
+    """
     state = target if persist else _MutableChargeTarget(target)
+    if not persist and shared_preview_week_ids is not None:
+        state._preview_posted_week_ids = shared_preview_week_ids
     plan_arg = _plan_row_of(target)
     uses_4cs = _uses_4cs_for(child, target)
     items = []
@@ -2550,15 +2560,26 @@ def attach_charge_identity(item, child, target=None):
     return item
 
 
-def _consume_preview_contract_weeks(state, period):
-    """Record weeks a dry-run period would mark posted, without writing."""
-    consumed = getattr(state, "_preview_posted_week_ids", None)
+def _add_preview_week_ids(consumed, period):
+    """Record contract-week ids a dry-run would mark posted, without writing."""
     if consumed is None or not period:
         return
     for week in period.get("weeks") or []:
         pk = getattr(week, "pk", None)
         if pk:
             consumed.add(pk)
+
+
+def _consume_preview_contract_weeks(state, period):
+    """Record weeks a dry-run period would mark posted, without writing."""
+    _add_preview_week_ids(getattr(state, "_preview_posted_week_ids", None), period)
+
+
+def _preview_week_ids_for_child(consumed_by_child, child):
+    """Shared in-memory posted-week set for every 4Cs target on this child."""
+    if consumed_by_child is None or child is None or not getattr(child, "pk", None):
+        return None
+    return consumed_by_child.setdefault(child.pk, set())
 
 
 def _charge_result_row(**kwargs):
@@ -2692,9 +2713,11 @@ def _preview_regular_plan_charge(child, target, today):
     )
 
 
-def _preview_4cs_plan_charge(child, target, today):
+def _preview_4cs_plan_charge(child, target, today, exclude_week_ids=None):
     scheduled = target.next_charge_date or today
-    period, profile, _older = _4cs_period_for_plan(child, target, scheduled)
+    period, profile, _older = _4cs_period_for_plan(
+        child, target, scheduled, exclude_week_ids=exclude_week_ids
+    )
     if target.last_auto_charge_date == scheduled:
         status = "skipped"
     elif period and period["amount"] == 0:
@@ -2703,25 +2726,38 @@ def _preview_4cs_plan_charge(child, target, today):
         status = "would_post"
     else:
         status = "skipped"
+    if status in {"would_post", "zero_copay"}:
+        _add_preview_week_ids(exclude_week_ids, period)
     return _4cs_period_row(child, target, period, profile, status, scheduled)
 
 
-def preview_plan_charge(child, target, today=None):
+def preview_plan_charge(child, target, today=None, exclude_week_ids=None):
     """Read-only preview of the next period for one child or extra plan."""
     today = today or timezone.localdate()
     if _uses_4cs_for(child, target):
-        return _preview_4cs_plan_charge(child, target, today)
+        return _preview_4cs_plan_charge(
+            child, target, today, exclude_week_ids=exclude_week_ids
+        )
     return _preview_regular_plan_charge(child, target, today)
 
 
-def preview_due_plan_charges(today=None, child=None, source="command"):
+def preview_due_plan_charges(
+    today=None, child=None, source="command", shared_preview_week_ids=None
+):
     """Structured dry-run of primary and extra plans. Does not write.
 
     Lists every period the selected source/mode would post, matching
     run_due_plan_charges_detailed max_periods.
+
+    shared_preview_week_ids is an optional child-pk → set map so a later
+    additional 4Cs plan (or future estimate) does not reuse contract weeks
+    an earlier target on the same child would have marked parent_posted.
     """
     today = today or timezone.localdate()
     max_periods, stale_days = _scheduler_limits(source)
+    consumed_by_child = (
+        shared_preview_week_ids if shared_preview_week_ids is not None else {}
+    )
     items = []
     for due_child in due_plan_charge_children(today=today, child=child):
         primary = primary_billing_plan(due_child)
@@ -2753,7 +2789,16 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
             continue
         try:
             items.extend(
-                _walk_due_periods(due_child, due_child, today, max_periods, persist=False)
+                _walk_due_periods(
+                    due_child,
+                    due_child,
+                    today,
+                    max_periods,
+                    persist=False,
+                    shared_preview_week_ids=_preview_week_ids_for_child(
+                        consumed_by_child, due_child
+                    ),
+                )
             )
         except Exception as exc:
             from .billing_scheduler import public_plan_exception_reason
@@ -2800,7 +2845,14 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
         try:
             items.extend(
                 _walk_due_periods(
-                    extra_plan.child, extra_plan, today, max_periods, persist=False
+                    extra_plan.child,
+                    extra_plan,
+                    today,
+                    max_periods,
+                    persist=False,
+                    shared_preview_week_ids=_preview_week_ids_for_child(
+                        consumed_by_child, extra_plan.child
+                    ),
                 )
             )
         except Exception as exc:

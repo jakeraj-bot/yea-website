@@ -759,6 +759,8 @@ class RecurringBillingPreviewTests(TestCase):
         totals = _cadence_totals(synthetic)
         self.assertEqual(totals["posting_amount"], "70.00")
         self.assertEqual(totals["review_amount"], "200.00")
+        self.assertEqual(totals["review_amount_kind"], "gross_estimate")
+        self.assertIn("not confirmed net", totals["review_amount_note"].lower())
         self.assertEqual(totals["future_amount"], "40.00")
         self.assertEqual(totals["zero_copay_amount"], "0.00")
         self.assertEqual(totals["weekly_count"], 1)
@@ -790,10 +792,10 @@ class RecurringBillingPreviewTests(TestCase):
     def test_future_plan_error_does_not_hide_other_plans(self):
         original = preview_plan_charge
 
-        def _boom(child, target, today=None):
+        def _boom(child, target, today=None, **kwargs):
             if child.pk == self.future.pk:
                 raise RuntimeError("password=super-secret token=abc")
-            return original(child, target, today=today)
+            return original(child, target, today=today, **kwargs)
 
         with patch("portal.billing_preview.preview_plan_charge", side_effect=_boom):
             result = build_recurring_billing_preview(today=self.today, mode="command")
