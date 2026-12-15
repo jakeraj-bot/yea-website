@@ -1,67 +1,44 @@
-# Read-only billing schedule audit (revised D13)
+# Read-only billing schedule audit (updated for confirmed policies)
 
-**This phase does not run the audit against production or staging and does not modify schedules.**
+**Not run against production or staging in this phase. No plan writes.**
 
-## Purpose
+Findings open Task Center items via stable `issue_key` (no duplicate alerts). Automatic billing stays off.
 
-Give Super Administrators (and staff with an explicit “schedule audit” view permission) a GET-only report of how plans are configured versus how posting code would treat them.
+## Confirmed YEA policy vs code vs unresolved
 
-Do **not** assume every non-Thursday date is wrong. Private weekly plans may legally use another `charge_weekday`. 4Cs weekly **code default** is Thursday (`FOUR_CS_WEEKLY_POST_WEEKDAY = 3`).
+| Topic | Confirmed policy (Jakera 2026-12-15) | Current code | Unresolved |
+|-------|--------------------------------------|--------------|------------|
+| Weekly post | Thursday default; weekly rate; following service week | 4Cs weekly Thursday; private uses `charge_weekday` (often Thursday) | — |
+| Biweekly post | Thursday on two-week cycle; **enter weekly rate**, system `× 2` for **new** plans | Flat `billing_amount` covering 2 CC weeks; **no** auto × 2 | Convert existing rows only after **read-only assessment** |
+| Monthly post | Last calendar day of month | `charge_month_day` 1–31 or last day; **last-day post bills the next month** (`billing_month_date_for_charge`) | Confirm last-day covers **this** month or **next** |
+| Month week count | Thursday of CC week owns the month; 4 or 5 weeks or fewer if calendar excludes | `numbered_weeks_for_month` / Thursday ownership — **aligned in spirit** | Partial weeks / closures prorate? |
+| Exceptions | Documented overrides with reason + approver | Private non-Thursday is stored weekday, not flagged as error | — |
 
-## Layers (do not mix)
+Do **not** treat every non-Thursday private plan as wrong until the assessment tags it.
 
-| Layer | Meaning |
-|-------|---------|
-| Confirmed YEA policy | Only what Jakera states (Thursday 4Cs weekly is encoded; private weekday is **unresolved**) |
-| Code behavior | See [`FINANCIAL-ACCURACY.md`](FINANCIAL-ACCURACY.md) |
-| Unresolved policy | Private must-Thursday? Burst catch-up of 8 periods? |
+## Migration assessment (read-only)
 
-## How an administrator would open it
+Before applying new biweekly ×2 or monthly last-day defaults:
 
-Finances → **Schedule audit** (proposed). GET `/portal/admin/reports/schedule-audit/` (name TBD). CSV via `?format=csv`. No POST. Not on every dashboard refresh (too expensive).
+Columns: site, family, member, cadence, stored `billing_amount`, stored `weekly_rate`, `amount == 2 × weekly` (yes/no/empty), `charge_weekday`, `charge_month_day`, next/last dates, classification:
 
-## Columns
+- **Already period amount** (do not multiply)
+- **Looks like weekly stored on biweekly plan** (candidate ×2 after approval)
+- **Thursday aligned** / **intentional override** / **needs confirmation**
+- **Monthly last-day vs mid-month**
 
-| Column | Meaning |
-|--------|---------|
-| Site | Child’s effective unit |
-| Family / member | Synthetic in mockups |
-| Plan role | Primary vs additional (before-care extra) |
-| Program | After-school / before-care / … |
-| Funding | Private, 4Cs, scholarship, mixed |
-| Cadence | Weekly / biweekly / monthly |
-| Charge weekday / month-day | Stored `charge_weekday` (0=Mon … 3=Thu) or `charge_month_day` |
-| Next charge date | `next_charge_date` |
-| Last auto charge date | `last_auto_charge_date` |
-| Expected service period | CC WK label(s) from program calendar relative to that date |
-| Preview amount | Read-only preview (**after F-01**, 4Cs net of scholarship) |
-| Auth | Covering / expired / missing |
-| Flags | Stale (>8 days), duplicate skip, suspended, withdrawn, zero copay, review |
-| Disposition | Would post (admin mode) / skip scheduler / needs review |
-| Classification | **Aligned** / **Intentional exception** / **Needs confirmation** |
+No UPDATE. Task Center gets one task per plan that **needs confirmation**, keyed by plan id.
 
-## Identifying discrepancies vs exceptions
+## Report columns (administrator GET)
 
-- **Aligned:** 4Cs weekly next date is Thursday; private weekly next date matches stored weekday; monthly on month-day.
-- **Intentional exception:** private `charge_weekday` ≠ Thursday with a staff note or explicit weekday; biweekly +14; `post_today` backdated first charge.
-- **Needs confirmation:** 4Cs weekly whose next date is not Thursday; missing `next_charge_date`; auth expired but plan still auto_charge; `last_auto_charge_date == next_charge_date` while ledger line was deleted.
+Site, family/member, plan role, funding, cadence, weekday/month-day, next, last posted, service period, **preview net (after F-01)**, expected weekly/biweekly/monthly under **new** policy, delta, override?, disposition, class.
 
-Administrators confirm rows in a **separate** review workflow. Corrections are **previewed** (same dry-run as recurring preview) and applied only after approval. That apply path is **out of this phase**.
+Access: Finances → Schedule audit. CSV. Filters: cadence, “biweekly amount ≠ 2× weekly”, “monthly not last day”, stale > 8 days, 4Cs weekly not Thursday.
 
-## Filters
+## Catch-up vs this report
 
-Site, cadence, funding, disposition, “4Cs weekly not Thursday”, “stale”, “additional plans only”, “zero amount”.
+Stale > 8 days → **audit task** (D17), not unattended post. Manual catch-up is a **separate** posting UI (up to 8 periods, selective, no skipped holes). This audit never posts.
 
-## Database access
+## Database
 
-Read `PortalChild`, `PortalChildBillingPlan`, `PortalAgencyProfile`, `PortalAgencyContractWeek`, `PortalScholarshipAssignment`, program calendar weeks. **No** INSERT/UPDATE on ledger, plans, contract weeks, billing runs, or scheduler lock.
-
-Implementation: reuse `preview_due_plan_charges` / `build_recurring_billing_preview` (already documented as non-persisting). Database role without write on those tables if run as a report user.
-
-## Preventing operational writes
-
-- GET-only view; no buttons that POST on the audit page.
-- Tests: opening the page does not change `PortalBillingRun`, ledger counts, `next_charge_date`, or contract `parent_posted`.
-- Never enable `PORTAL_BILLING_SCHEDULER` to produce the report.
-
-Synthetic screenshot: `screenshots/billing/schedule-audit-desktop.png`.
+Read plans, children, agency profiles/weeks, scholarships, calendar, ledger (for last posted). Role without INSERT on ledger. Reuse `preview_due_plan_charges` / `build_recurring_billing_preview`.

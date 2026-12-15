@@ -3,8 +3,14 @@
   const NAV = {
     a: [
       { id: "home", label: "Home", color: "blue", items: [
-        { id: "dashboard", label: "Dashboard", perm: "dashboard" },
-        { id: "ai", label: "AI assistant", perm: "ai" }
+        { id: "dashboard", label: "Dashboard", perm: "dashboard" }
+      ]},
+      { id: "tasks", label: "Tasks", color: "yellow", items: [
+        { id: "tasks", label: "Task Center", perm: "tasks" },
+        { id: "taskdetail", label: "Approval request", perm: "tasks" },
+        { id: "correction", label: "Audit correction", perm: "tasks" },
+        { id: "catchup", label: "Selective catch-up", perm: "billingPreview" },
+        { id: "ai", label: "AI submissions", perm: "ai" }
       ]},
       { id: "members", label: "Members", color: "teal", items: [
         { id: "families", label: "Families", perm: "families" },
@@ -37,8 +43,11 @@
     ],
     b: [
       { id: "dash", label: "Dashboard", color: "blue", items: [
-        { id: "dashboard", label: "Home", perm: "dashboard" },
-        { id: "ai", label: "AI assistant", perm: "ai" }
+        { id: "dashboard", label: "Home", perm: "dashboard" }
+      ]},
+      { id: "tasks", label: "Tasks", color: "yellow", items: [
+        { id: "tasks", label: "Task Center", perm: "tasks" },
+        { id: "ai", label: "AI submissions", perm: "ai" }
       ]},
       { id: "enroll", label: "Enrollment", color: "teal", items: [
         { id: "families", label: "Families", perm: "families" },
@@ -91,6 +100,9 @@
       { id: "resources", label: "Resources", color: "slate", items: [
         { id: "reports", label: "Reports", perm: "reports" }
       ]},
+      { id: "tasks", label: "Tasks", color: "yellow", items: [
+        { id: "tasks", label: "My tasks", perm: "tasks" }
+      ]},
       { id: "manage", label: "Manage", color: "brown", items: [
         { id: "settings", label: "Settings", perm: "settings" },
         { id: "accounts", label: "Staff & permissions", perm: "accounts" },
@@ -100,7 +112,7 @@
   };
 
   const ALL_PERMS = [
-    "dashboard", "ai", "families", "applications", "ops", "billingView",
+    "dashboard", "tasks", "ai", "families", "applications", "ops", "billingView",
     "billingPay", "billingPreview", "billingSensitive", "fourcs", "scheduleAudit",
     "programs", "comms", "reports", "settings", "accounts"
   ];
@@ -118,47 +130,52 @@
       name: "A. Patel",
       initials: "AP",
       sites: "All sites (view)",
-      perms: ["dashboard", "families", "applications", "ops", "billingView", "fourcs", "programs", "comms", "reports"]
+      perms: ["dashboard", "tasks", "families", "applications", "ops", "billingView", "fourcs", "programs", "comms", "reports"]
     },
     ud: {
       label: "Unit Director",
       name: "M. Chen",
       initials: "MC",
       sites: "School 18",
-      perms: ["dashboard", "families", "applications", "ops", "billingView", "billingPay", "programs", "comms", "reports"]
+      perms: ["dashboard", "tasks", "families", "applications", "ops", "billingView", "billingPay", "programs", "comms", "reports"]
     },
     fd: {
       label: "Front Desk",
       name: "L. Brooks",
       initials: "LB",
       sites: "School 18",
-      perms: ["dashboard", "families", "applications", "ops", "comms"]
+      perms: ["dashboard", "tasks", "families", "applications", "ops", "comms"]
     },
     yc: {
       label: "Youth Counselor",
       name: "J. Alvarez",
       initials: "JA",
       sites: "School 18",
-      perms: ["dashboard", "ops", "programs"]
+      perms: ["dashboard", "tasks", "ops", "programs"]
     },
     bill: {
       label: "Limited billing",
       name: "R. Nguyen",
       initials: "RN",
       sites: "School 18 · School 26",
-      perms: ["dashboard", "families", "billingView", "billingPay"]
+      perms: ["dashboard", "tasks", "families", "billingView", "billingPay"]
     },
     ai: {
       label: "AI Administrative Assistant",
       name: "YEA AI",
       initials: "AI",
       sites: "Assigned read-only",
-      perms: ["dashboard", "ai", "families", "billingView", "reports"]
+      perms: ["dashboard", "tasks", "ai", "families", "billingView", "reports"]
     }
   };
 
   const SCREENS = [
     ["dashboard", "Dashboard (role-specific)"],
+    ["tasks", "Task Center"],
+    ["taskdetail", "Approval request detail"],
+    ["correction", "System correction proposal"],
+    ["catchup", "Selective catch-up"],
+    ["approvalsconfig", "Approval permission config"],
     ["ops", "Operations / Today"],
     ["families", "Families"],
     ["family", "Family workspace"],

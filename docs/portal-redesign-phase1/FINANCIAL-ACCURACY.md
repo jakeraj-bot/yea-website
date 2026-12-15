@@ -278,7 +278,7 @@ Independent verification **confirms** tests align with hand math for scholarship
 
 ## 7. Summary recommendation
 
-**Must fix before unified portal implementation:** **F-01** (4Cs scholarship preview net). **Strongly address:** F-03, F-04, F-05, F-08 (visibility/workflow). **Document/train:** F-02, F-09. **Preserve:** fee exclusion (F-10), scholarship posting math (S1, S5, 4Cs post tests).
+**Must fix before unified billing UI:** **F-01** (4Cs scholarship preview net) — **separate financial agent on a branch from `main`.** **Policy now confirmed (D16–D17):** Thursday weekly/biweekly defaults; biweekly **new** plans = weekly × 2 after read-only legacy assessment (do not silent-multiply stored amounts); monthly last calendar day + Thursday week ownership; household ledger is canonical (F-05 UX); keep 8-day unattended skip (F-03) with Task Center alerts; keep 8-period manual catch-up (F-04) with **selective** periods. **Preserve:** fee exclusion (F-10). **Unresolved:** last-day post covering current vs next month; partial-week closures.
 
 ---
 

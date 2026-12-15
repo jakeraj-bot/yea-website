@@ -24,13 +24,16 @@ Django `/admin/` superuser is granted to portal-admin-shaped accounts via `sync_
 
 ## Proposed model
 
-### Super Administrator (protected)
+### Super Administrator (protected) — confirmed D14
 
 - Explicit `is_super_administrator` (or equivalent), **not** inferred from `all_units_access`.
+- School-site (All Sites) and Super Administrator are **independent**.
 - Only an existing Super Administrator can grant or revoke it (bootstrap: Jakera).
 - Cannot be assigned by a custom role template.
 - Audit log on every change.
 - AI account can never receive it.
+
+Action levels (view / request / direct) and the Task Center are specified in [`APPROVALS.md`](APPROVALS.md) and [`TASK-CENTER.md`](TASK-CENTER.md).
 
 ### Role templates (starting points, not cages)
 

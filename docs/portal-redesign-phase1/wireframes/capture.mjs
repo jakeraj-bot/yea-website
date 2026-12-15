@@ -60,7 +60,11 @@ async function shot(page, file, selector = "#viewport") {
 }
 
 async function configure(page, opts) {
-  await page.evaluate((o) => window.WF.set(o), opts);
+  await page.evaluate((o) => {
+    window.WF.set(o);
+    const bar = document.querySelector(".review-bar");
+    if (bar) bar.style.display = "none";
+  }, opts);
   await page.waitForTimeout(80);
 }
 
@@ -103,12 +107,35 @@ async function main() {
     await shot(page, path.join(OUT, "permissions", name));
   }
 
+  const taskShots = [
+    ["super", "tasks", "desktop", "task-center-super-desktop.png"],
+    ["super", "tasks", "phone", "task-center-super-phone.png"],
+    ["bill", "tasks", "desktop", "task-center-employee-desktop.png"],
+    ["fd", "tasks", "desktop", "task-center-frontdesk-desktop.png"],
+    ["ai", "tasks", "desktop", "task-center-ai-desktop.png"],
+    ["super", "taskdetail", "desktop", "approval-request-desktop.png"],
+    ["super", "taskdetail", "phone", "approval-request-phone.png"],
+    ["super", "correction", "desktop", "audit-correction-desktop.png"],
+    ["super", "catchup", "desktop", "catchup-selective-desktop.png"],
+    ["super", "approvalsconfig", "desktop", "approval-config-desktop.png"]
+  ];
+  for (const [role, screen, size, name] of taskShots) {
+    await configure(page, { role, nav: "a", theme: "t1", screen, size, collapsed: false, mode: "staff" });
+    await shot(page, path.join(OUT, "tasks", name));
+  }
+
   await configure(page, { role: "super", screen: "family", size: "desktop", theme: "t1" });
   await shot(page, path.join(OUT, "roles", "family-workspace-desktop.png"));
   await configure(page, { role: "super", screen: "schedule", size: "desktop" });
   await shot(page, path.join(OUT, "billing", "schedule-audit-desktop.png"));
   await configure(page, { role: "super", screen: "schedule", size: "tablet" });
   await shot(page, path.join(OUT, "billing", "schedule-audit-tablet.png"));
+
+  if (process.env.SKIP_THEMES === "1") {
+    await browser.close();
+    server.close();
+    return;
+  }
 
   const themeScreens = ["dashboard", "parent", "family", "billing"];
   const sizes = ["desktop", "tablet", "phone"];

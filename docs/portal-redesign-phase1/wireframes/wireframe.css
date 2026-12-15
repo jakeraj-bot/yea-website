@@ -672,6 +672,10 @@ table.data tbody tr:hover { background: var(--yea-yellow-soft); }
 .viewport[data-size="phone"] table.data th {
   white-space: normal;
 }
+.viewport[data-size="phone"] #screen-tasks table.data th:nth-child(n+4),
+.viewport[data-size="phone"] #screen-tasks table.data td:nth-child(n+4) {
+  display: none;
+}
 
 .menu-btn { display: none; }
 .viewport[data-size="phone"] .menu-btn { display: inline-flex; }

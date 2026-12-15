@@ -11,9 +11,9 @@ This document records approved decisions, revised decisions, and the recommended
 5. Consolidated workspaces.
 6. Compact layouts and responsive tables.
 7. Functional and security regression testing.
-8. Optional visual design **after** structure, permissions, and financial calculations are correct.
+8. Task Center, supervisory approvals, and the audit engine (2026-12-15).
 
-The project is not a rebrand. Theme selection is deferred.
+Visual theme **replacement is removed** from the roadmap. Keep the existing YEA identity. See [`DECISIONS.md`](DECISIONS.md).
 
 ## Decision log
 
@@ -32,6 +32,12 @@ The project is not a rebrand. Theme selection is deferred.
 | **D11** | Careers / Management / Training out of scope | Unchanged | **Approved** |
 | **D12** | Separate security ticket | Authorization is **foundational** to the unified portal | **Revised — Jakera** |
 | **D13** | Optional weekday SQL | Detailed **read-only** schedule audit proposal (not a production run) | **Revised — Jakera** |
+| **D8 final** | Five optional themes | **Keep existing YEA identity; no theme replacement** | **Confirmed — Jakera** |
+| **D14** | Super Admin vs all-sites | Explicit Super Administrator; all-sites never implies superuser | **Confirmed — Jakera** |
+| **D15** | Family vs child balance | Household ledger is canonical; FIFO is supplemental; fees excluded | **Confirmed — Jakera** |
+| **D16** | Billing cadences | Thursday weekly/biweekly; monthly last day; weekly-rate biweekly for **new** plans; no silent ×2 on legacy | **Confirmed — Jakera** |
+| **D17** | Catch-up | Keep 8-day unattended skip + 8-period manual; selective periods; Task Center alerts | **Confirmed — Jakera** |
+| **D18** | Tasks nav | Primary **Tasks** category; reuse AI approval infrastructure | **Confirmed to design — Jakera** |
 
 ## What “unified portal” means (D1)
 
@@ -52,7 +58,7 @@ A compatibility layer during migration is acceptable. See [`UNIFIED-PORTAL.md`](
 
 ## Navigation recommendation (D2)
 
-**Recommend Option A — Simple Administration:** Home, Members, Operations, Finances, Programs, Communications, Reports, Settings.
+**Recommend Option A + Tasks:** Home, **Tasks**, Members, Operations, Finances, Programs, Communications, Reports, Settings.
 
 Why: fewest top-level words, maps cleanly to existing features, expandable secondaries, easy to hide empty categories when a person has no permission. Options B and C are fully mapped in [`NAVIGATION.md`](NAVIGATION.md).
 
@@ -111,6 +117,10 @@ Five alternatives are **preview-only**. Structural work uses **Theme 1 — Refin
 7. Optional theme (2–5) only if Jakera selects one.
 
 ## Policy questions still needing Jakera
+
+Superseded by [`DECISIONS.md`](DECISIONS.md) remaining list (monthly last-day coverage, partial weeks, MFA method, AI page vs Tasks filter, Front Desk cash-payment default).
+
+## Policy questions from the previous revision (answered 2026-12-15)
 
 1. Confirm Super Administrator is **only** Jakera (and named successors), never granted via `all_units_access` alone.
 2. Is private weekly **required** to post on Thursday, or may staff keep other weekdays?

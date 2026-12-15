@@ -35,15 +35,7 @@
       <button type="button" data-ctl="role" data-val="bill">Ltd billing</button>
       <button type="button" data-ctl="role" data-val="ai">AI</button>
     </span>
-    <span>
-      Theme
-      <button type="button" data-ctl="theme" data-val="t1" class="is-on">1 Original</button>
-      <button type="button" data-ctl="theme" data-val="t2">2 Playful</button>
-      <button type="button" data-ctl="theme" data-val="t3">3 Soft</button>
-      <button type="button" data-ctl="theme" data-val="t4">4 Bold</button>
-      <button type="button" data-ctl="theme" data-val="t5">5 Minimal</button>
-    </span>
-    <span class="review-note">Mockups only · no live records · charges do not post · themes are preview-only</span>
+    <span class="review-note">Existing YEA identity only · mockups · no live records · charges do not post · theme replacement removed</span>
   </div>
 
   <div class="stage">
@@ -102,7 +94,7 @@
                     <div class="stat" style="--accent:var(--yea-green)"><span class="label">Open applications</span><span class="value">7</span></div>
                     <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Outstanding AR</span><span class="value">$2,480</span><span class="hint">Fees excluded · F-10</span></div>
                     <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Billing exceptions</span><span class="value">5</span><span class="hint">Open workspace · not posted</span></div>
-                    <div class="stat" style="--accent:#26a69a"><span class="label">AI waiting</span><span class="value">2</span></div>
+                    <div class="stat" style="--accent:#26a69a"><span class="label">Tasks waiting</span><span class="value">9</span><span class="hint">4 approvals · 3 audit · 2 AI</span></div>
                   </div>
                   <div class="grid-2">
                     <article class="card">
@@ -838,6 +830,218 @@
                     <p class="muted">Ownership: this family only. No other household data.</p>
                   </article>
                 </div>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-tasks">
+              <div class="dash-variant" data-for="super">
+                <div class="page-head">
+                  <p class="crumb">Tasks · Super Administrator · all authorized sites</p>
+                  <h1>Task Center</h1>
+                  <div class="actions">
+                    <button class="btn" type="button">Assign task</button>
+                    <button class="btn" type="button">Run financial integrity</button>
+                    <button class="btn btn-primary" type="button">Pending approvals (4)</button>
+                  </div>
+                </div>
+                <div class="content">
+                  <div class="stat-row">
+                    <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Pending approvals</span><span class="value">4</span></div>
+                    <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Audit findings</span><span class="value">3</span><span class="hint">1 confirmed · 2 investigate</span></div>
+                    <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Awaiting response</span><span class="value">1</span></div>
+                    <div class="stat" style="--accent:var(--yea-purple)"><span class="label">AI submissions</span><span class="value">2</span></div>
+                    <div class="stat" style="--accent:var(--yea-green)"><span class="label">Assigned ops</span><span class="value">2</span></div>
+                    <div class="stat" style="--accent:#26a69a"><span class="label">Completed 7d</span><span class="value">11</span></div>
+                  </div>
+                  <div class="toolbar">
+                    <input type="search" placeholder="Search tasks, families, issue keys" style="min-width:16rem">
+                    <select><option>All types</option><option>Approvals</option><option>Audit</option><option>AI</option><option>Manual</option></select>
+                    <select><option>All sites</option><option>School 18</option></select>
+                    <select><option>Open</option><option>Stale</option><option>Executed</option></select>
+                  </div>
+                  <article class="card">
+                    <h2>Inbox</h2>
+                    <table class="data">
+                      <thead><tr><th>ID</th><th>Type</th><th>Summary</th><th>Site</th><th>From</th><th>Status</th><th class="num">Impact</th></tr></thead>
+                      <tbody>
+                        <tr><td>YEA-TSK-0142</td><td>Approval</td><td>Refund $30 · Rivera household</td><td>18</td><td>R. Nguyen</td><td><span class="pill pill-warn">Pending approval</span></td><td class="num">+$30 AR</td></tr>
+                        <tr><td>YEA-TSK-0141</td><td>Audit</td><td>Stale weekly plan &gt; 8 days · Brooks</td><td>26</td><td>System</td><td><span class="pill pill-alert">Confirmed stale</span></td><td class="num">—</td></tr>
+                        <tr><td>YEA-TSK-0140</td><td>Audit</td><td>4Cs weekly next date Wednesday · Alvarez</td><td>18</td><td>System</td><td><span class="pill pill-info">Investigate</span></td><td class="num">—</td></tr>
+                        <tr><td>YEA-AI-000021</td><td>AI</td><td>Update grade · sample child</td><td>18</td><td>YEA AI</td><td><span class="pill pill-warn">Pending</span></td><td class="num">—</td></tr>
+                        <tr><td>YEA-TSK-0138</td><td>Manual</td><td>Collect signed handbook · Chen</td><td>18</td><td>Jakera</td><td><span class="pill pill-ok">Assigned · L. Brooks</span></td><td class="num">—</td></tr>
+                      </tbody>
+                    </table>
+                    <p class="muted">Reuses PR #162 request rows for AI. Same conversation and execute pipeline. Duplicate audit keys update the existing row.</p>
+                  </article>
+                </div>
+              </div>
+              <div class="dash-variant" data-for="bill">
+                <div class="page-head">
+                  <p class="crumb">Tasks · My tasks · School 18 · 26</p>
+                  <h1>My Tasks</h1>
+                </div>
+                <div class="content">
+                  <div class="stat-row">
+                    <div class="stat" style="--accent:var(--yea-orange)"><span class="label">My submissions</span><span class="value">1</span><span class="hint">Refund pending Jakera</span></div>
+                    <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Info requested</span><span class="value">0</span></div>
+                    <div class="stat" style="--accent:var(--yea-green)"><span class="label">Assigned to me</span><span class="value">0</span></div>
+                    <div class="stat" style="--accent:var(--yea-purple)"><span class="label">I can approve</span><span class="value">0</span><span class="hint">Not an approver</span></div>
+                  </div>
+                  <article class="card">
+                    <h2>Submitted</h2>
+                    <p>YEA-TSK-0142 Refund $30 Rivera — <span class="pill pill-warn">Pending approval</span>. Ledger unchanged until Jakera executes.</p>
+                  </article>
+                </div>
+              </div>
+              <div class="dash-variant" data-for="fd">
+                <div class="page-head"><p class="crumb">Tasks · Front Desk · School 18</p><h1>My Tasks</h1></div>
+                <div class="content">
+                  <article class="card">
+                    <h2>Assigned</h2>
+                    <p>YEA-TSK-0138 Collect signed handbook · Chen — due today. No financial execute. No other sites’ tasks.</p>
+                  </article>
+                </div>
+              </div>
+              <div class="dash-variant" data-for="pd">
+                <div class="page-head"><p class="crumb">Tasks · Program Director</p><h1>Task Center (site view)</h1></div>
+                <div class="content"><article class="card"><p>Sees assigned + submitted. Approval queue only for action types Jakera delegated. Super Administrator grant never appears here.</p></article></div>
+              </div>
+              <div class="dash-variant" data-for="ud">
+                <div class="page-head"><p class="crumb">Tasks · Unit Director · School 18</p><h1>My Tasks</h1></div>
+                <div class="content"><article class="card"><p>School 18 tasks only. May request plan edits; cannot approve own requests.</p></article></div>
+              </div>
+              <div class="dash-variant" data-for="yc">
+                <div class="page-head"><p class="crumb">Tasks · Youth Counselor</p><h1>My Tasks</h1></div>
+                <div class="content"><article class="card"><p>Assigned operational tasks only. No financial approval inbox.</p></article></div>
+              </div>
+              <div class="dash-variant" data-for="ai">
+                <div class="page-head"><p class="crumb">Tasks · AI account</p><h1>My submissions</h1></div>
+                <div class="content">
+                  <div class="callout">Default-deny retained. No approve, no execute, no permission tasks, no refunds.</div>
+                  <article class="card"><p>YEA-AI-000021 pending Jakera. Prohibited categories still blocked at submit.</p></article>
+                </div>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-taskdetail">
+              <div class="page-head">
+                <p class="crumb">Tasks / YEA-TSK-0142</p>
+                <h1>Approval request · Refund $30.00</h1>
+                <div class="actions">
+                  <button class="btn" type="button">Request information</button>
+                  <button class="btn" type="button">Deny</button>
+                  <button class="btn btn-primary" type="button">Approve and execute</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="callout">Validated, not posted. Requester R. Nguyen cannot approve this. Snapshot hash 9f3c… must match at execute or the task becomes Stale.</div>
+                <div class="grid-2">
+                  <article class="card">
+                    <h2>Proposed transaction</h2>
+                    <table class="data">
+                      <tbody>
+                        <tr><th>Family</th><td>Rivera household · School 18</td></tr>
+                        <tr><th>Payment</th><td>Card 12/8/2026 · $85.00 (sample)</td></tr>
+                        <tr><th>Refund</th><td>$30.00 to original card</td></tr>
+                        <tr><th>Ledger</th><td>Positive refund line · household (not a child FIFO replace)</td></tr>
+                        <tr><th>Official balance now</th><td>$85.00 household</td></tr>
+                        <tr><th>Balance after</th><td>$115.00 household</td></tr>
+                        <tr><th>Fees</th><td>Stripe fee unchanged; not in AR</td></tr>
+                      </tbody>
+                    </table>
+                  </article>
+                  <article class="card">
+                    <h2>Conversation</h2>
+                    <ul class="alert-list">
+                      <li><span>R. Nguyen: Parent asked for $30 after a short week.</span><span class="muted">Submitted</span></li>
+                      <li><span>Jakera: Which week and was attendance excused?</span><span class="muted">Info requested</span></li>
+                      <li><span>R. Nguyen: CC WK 15 · early close Friday (sample).</span><span class="muted">Response received</span></li>
+                    </ul>
+                    <label class="muted">Comment<textarea rows="2" readonly>Internal notes stay on the task. Email to staff says only “you have a Task Center item.”</textarea></label>
+                  </article>
+                </div>
+                <article class="card">
+                  <h2>Before / after</h2>
+                  <div class="compare">
+                    <div class="pane"><h3>Current</h3><p>Household ledger $85.00 · no refund row.</p></div>
+                    <div class="pane"><h3>If executed</h3><p>Refund +$30.00 · household $115.00 · Stripe refund queued via existing <code>refund_family_payment</code>.</p></div>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-correction">
+              <div class="page-head">
+                <p class="crumb">Tasks / Audit · YEA-TSK-0141</p>
+                <h1>System correction proposal · stale weekly plan</h1>
+              </div>
+              <div class="content">
+                <div class="callout safe">Auditor did not post. Confirmed YEA policy: unattended skip &gt; 8 days. Proposed action is <strong>open selective catch-up</strong>, not auto-post. Allowlist: none for posting from this task.</div>
+                <article class="card">
+                  <table class="data">
+                    <tbody>
+                      <tr><th>Issue key</th><td>A-FIN-STALE:plan:4481</td></tr>
+                      <tr><th>Member</th><td>Eli Brooks · School 26 · private weekly</td></tr>
+                      <tr><th>Current</th><td>next_charge_date Nov 6 · last posted Oct 30</td></tr>
+                      <tr><th>Expected</th><td>Manual review; scheduler skip is correct</td></tr>
+                      <tr><th>Financial impact</th><td>Up to 8 periods × $70 if catch-up approved — previewed separately</td></tr>
+                      <tr><th>Policy</th><td>D17 catch-up · D10 scheduler off</td></tr>
+                    </tbody>
+                  </table>
+                  <div class="toolbar">
+                    <button class="btn btn-primary" type="button">Open selective catch-up</button>
+                    <button class="btn" type="button">Defer</button>
+                    <button class="btn" type="button">Assign to Unit Director</button>
+                    <button class="btn" type="button">Mark investigate</button>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-catchup">
+              <div class="page-head">
+                <p class="crumb">Finances / Catch-up</p>
+                <h1>Selective catch-up (not a payment)</h1>
+              </div>
+              <div class="content">
+                <div class="callout">Posts ledger charges only. Collecting cash/card is a separate payment action. Max 8 periods. Cannot skip an earlier unposted 4Cs week. Duplicate-risk rows are unchecked.</div>
+                <article class="card">
+                  <table class="data">
+                    <thead><tr><th></th><th>Member</th><th>Period</th><th>Service</th><th class="num">Gross</th><th class="num">Discount</th><th class="num">Net</th><th>Note</th></tr></thead>
+                    <tbody>
+                      <tr><td><input type="checkbox" checked disabled></td><td>Eli Brooks</td><td>Thu Nov 6</td><td>CC WK 10</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td>First hole — required if later weeks selected</td></tr>
+                      <tr><td><input type="checkbox" checked disabled></td><td>Eli Brooks</td><td>Thu Nov 13</td><td>CC WK 11</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td></td></tr>
+                      <tr><td><input type="checkbox" disabled></td><td>Eli Brooks</td><td>Thu Nov 20</td><td>CC WK 12</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td>Left unchecked — will not advance past this hole</td></tr>
+                      <tr><td><input type="checkbox" disabled></td><td>Luis Rivera</td><td>Thu Dec 18</td><td>CC WK 16</td><td class="num">$26.50</td><td class="num">$16.50</td><td class="num">$10.00</td><td>F-01 net after scholarship (after finance agent)</td></tr>
+                    </tbody>
+                  </table>
+                  <p><strong>Scope:</strong> 2 charges · net $140.00 · Eli Brooks only · School 26. Payment not included.</p>
+                  <button class="btn btn-primary" type="button">Submit for approval (or Super Admin direct)</button>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-approvalsconfig">
+              <div class="page-head">
+                <p class="crumb">Settings / Approval levels</p>
+                <h1>Account-level approval configuration</h1>
+              </div>
+              <div class="content">
+                <article class="card">
+                  <h2>R. Nguyen · limited billing</h2>
+                  <table class="data">
+                    <thead><tr><th>Action</th><th>Level</th><th>Approver</th></tr></thead>
+                    <tbody>
+                      <tr><td>Record cash/check payment</td><td>Direct</td><td>—</td></tr>
+                      <tr><td>Add manual charge</td><td>Request</td><td>Jakera</td></tr>
+                      <tr><td>Refund</td><td>Request</td><td>Jakera only</td></tr>
+                      <tr><td>Edit billing plan</td><td>No access</td><td>—</td></tr>
+                      <tr><td>Post catch-up</td><td>No access</td><td>—</td></tr>
+                      <tr><td>Grant Super Administrator</td><td>No access</td><td>Protected</td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">View does not grant request. Request does not grant approve. Self-approval blocked. All-sites on this account would still not grant Super Administrator.</p>
+                </article>
               </div>
             </section>
 

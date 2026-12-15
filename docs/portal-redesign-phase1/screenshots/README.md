@@ -1,10 +1,28 @@
 # Phase 1 screenshots
 
-Synthetic wireframes for GitHub review. No live family or billing data. Theme **implementation is deferred**; Theme 1 is the structural baseline.
+**Existing YEA identity is retained.** Theme 2–5 folders are historical review materials only — theme replacement is off the roadmap.
+
+## Task Center (2026-12-15)
+
+![Super Administrator Task Center](tasks/task-center-super-desktop.png)
+
+![Employee My Tasks](tasks/task-center-employee-desktop.png)
+
+![Approval request](tasks/approval-request-desktop.png)
+
+![System correction](tasks/audit-correction-desktop.png)
+
+![Selective catch-up](tasks/catchup-selective-desktop.png)
+
+![Approval configuration](tasks/approval-config-desktop.png)
+
+| Phone Task Center | Phone approval |
+| --- | --- |
+| ![Phone tasks](tasks/task-center-super-phone.png) | ![Phone approval](tasks/approval-request-phone.png) |
 
 Interactive kit: [`../wireframes/index.html`](../wireframes/index.html) (open after cloning).
 
-## Comparison boards
+## Historical theme boards (not a replacement path)
 
 ![Internal dashboard — current + five themes](boards/board-internal-dashboard.png)
 

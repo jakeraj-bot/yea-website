@@ -1,56 +1,90 @@
-# Security and authorization (revised D12)
+# Security architecture (expanded D12 / D22)
 
-Navigation visibility is never sufficient. The same `effective_permissions` + site scope must wrap page views, querysets, dashboard aggregations, search, `?unit=` selection, financial fields, CSV/print, and GET/POST.
+Navigation visibility is never sufficient. Automated tests passing is **not** a claim of complete security.
 
-## Class 1 — Required before unified portal implementation
+Class 1 issues that enable unauthorized finance or children’s records **must be remediated before unified portal release** (roadmap P2).
 
-| ID | Issue | Evidence | Remediation |
-|----|--------|----------|-------------|
-| S1 | Support create/reply and team message send have **no login decorator** | `portal/urls.py` support/messages; `views_actions.py` trusts `from_area` | Require authenticated parent/staff/admin; ignore POST role claims |
-| S2 | `PORTAL_PREVIEW_MODE` bypasses all login decorators | `staff_auth.py` | Production env must be `False` (CI already is); refuse unified shell if preview is on |
-| S3 | `all_units_access` on Unit Director ⇒ `is_portal_admin` ⇒ Django **superuser** | `is_portal_admin`, `sync_django_backend_access` | Super Administrator is an explicit protected flag; Django admin only for that flag |
-| S4 | 4Cs week received / contract date / delete POSTs skip `staff_billing_forbidden` | `views_actions.py` agency week handlers | Same billing visibility as agency pages |
+## Existing weaknesses — priority PRs
 
-## Class 2 — Safeguards during unified portal implementation
+| ID | Issue | Class | PR |
+|----|--------|-------|-----|
+| S1 | Support create/reply and team message send **unauthenticated**; POST trusts `from_area` | **1 — before unify** | P2 |
+| S2 | `PORTAL_PREVIEW_MODE` bypasses login | **1** | P2 (fail closed in production) |
+| S3 | `all_units_access` ⇒ `is_portal_admin` ⇒ Django superuser | **1** | P3 |
+| S4 | Some 4Cs week POSTs skip billing visibility | **1** | P2 |
+| S5 | Admin **session** grants full billing ignoring `can_*` | **2 — during unify** | P6–P7 |
+| S6 | Migration must not grant extra power | **2** | P6 |
+| S7 | `can_edit_family_plans` not enforced on POST | **1** (financial) | P2 |
+| S8 | Waitlist skips `can_approve_waitlist` | **1** | P2 |
+| S9 | Account Balance mark-paid child PK without unit | **1** (cross-school) | P2 |
+| S10 | Two unit scopes | **2** | P6 |
+| S11 | AI allowlists on every new path | **2** | P7–P8 |
+| S12–S14 | Direct URL, export, dashboard queryset | **2** | P6–P7 |
+| S15 | `charge_type_permissions` JSON unused | **3** | later |
+| S16 | **No login rate limiting** found in portal auth | **1** (auth) | P2 |
+| S17 | Privileged MFA not present | **2** | after P3, optional P2.1 |
+| S18 | Approval self-approval / payload swap | **2** | P8–P9 |
 
-| ID | Issue | Safeguard |
-|----|--------|-----------|
-| S5 | Admin **session** grants full billing regardless of `can_*` | `effective_permissions` must not use `portal_area=="admin"` except for Super Administrator |
-| S6 | Existing users must not gain power | Copy effective flags; do not re-seed templates |
-| S7 | `can_edit_family_plans` not enforced on POST | Check on `update_plan` / `delete_plan` |
-| S8 | Waitlist action skips `can_approve_waitlist` | Enforce |
-| S9 | `account_balance_mark_paid` child PK without unit scope | Filter by assigned units |
-| S10 | Two unit scopes (menus vs Account Balance) | Keep financial reports on **assigned** sites unless explicit all-sites financial grant |
-| S11 | AI allowlists | Every new unified path added to default-deny lists or it stays 403 |
-| S12 | Direct URLs | 403 (not 404 spoofing) when module view is false |
-| S13 | Exports | Same permission as on-screen report |
-| S14 | Dashboard stats | Same queryset filters as the destination workspace |
+## Authentication and sessions
 
-## Class 3 — Separate later PRs
+- Keep Django session auth; rotate session on login; `SESSION_COOKIE_SECURE` / `HttpOnly` / `SameSite` in production.
+- Distinct parent vs internal cookies already via `portal_auth_area`; unify internal to `internal` only after P7.
+- Login: lockout after N failures per username+IP (cache-based; no paid WAF required). Do not reveal whether the username exists.
+- Password reset: existing parent timed tokens; staff reset equally time-limited, single use, no token in logs.
+- MFA: TOTP or WebAuthn for Super Administrator and financial-execute roles (**Jakera chooses method**). Email OTP is weaker; not recommended as the only factor.
+- Production: refuse start if `PORTAL_PREVIEW_MODE` or `DEBUG` with preview bypass.
 
-- Enforce `charge_type_permissions` JSON.
-- Align owed-weeks / 4Cs payout unit scope with Account Balance.
-- Support ticket unit from session, not `get_unit()`.
-- Harden `staff_can_see_billing` when `account` is None.
+## Authorization
 
-## Regression matrix (must pass SQLite + PostgreSQL)
+- Page, GET, POST, queryset, `?unit=`, dashboard aggregates, CSV/print, Task Center, notifications.
+- Four levels: none / view / request / direct ([`APPROVALS.md`](APPROVALS.md)).
+- School-site isolation on every family/child/ledger/task query (`staff_assigned_units` for finance).
+- Parent family ownership unchanged (404/403 other households).
+- CSRF: Django middleware on all cookie POSTs; no CSRF-exempt financial views.
+- Privilege escalation: cannot grant a permission you do not hold; cannot grant Super Administrator without already being one; AI cannot edit permissions.
 
-| Case | Expect |
-|------|--------|
-| Anonymous GET `/portal/admin/families/` | Redirect login |
-| Anonymous POST support/messages (after S1) | 403 or login |
-| Youth Counselor GET member-billing | 403 if no billing view |
-| Youth Counselor GET family billing URL | 403 |
-| Limited billing: record payment OK; refund POST 403; plan save 403; post-due 403 |
-| Front Desk without export | CSV 403 |
-| School 18 staff Account Balance `?unit=school-26` | Ignored; School 18 only |
-| Super Administrator All Sites | Org KPIs labeled organization-wide |
-| AI GET charge-descriptions / billing-permissions | 403 |
-| AI POST post-due / description apply | 403 |
-| Parent GET another family’s billing | 404/403 ownership |
-| `PORTAL_BILLING_SCHEDULER` unset | No unattended post |
-| Preview GET member billing | Ledger row count unchanged |
+## Approvals and tasks
 
-## Rollback
+- Self-approval blocked.
+- Payload + `snapshot_hash` immutable after approve.
+- Execute once; stale if records moved.
+- Notifications omit sensitive fields.
+- AI default-deny + prohibited categories remain. Task Center must not punch holes in AI allowlists.
 
-Feature flag for unified shell. Permission columns additive. Do not drop `portal_auth_area` until M3. No authentication rewrite in Phase 1.
+## Audit history
+
+Pattern: `PortalAIAuditEvent` — no UPDATE/DELETE on queryset, no `save()` if `pk` set.
+
+Extend to permission changes, financial executes, task decisions. Retention: keep financial/permission events; authorized Super Administrator (and legal hold) read access; AI cannot read permission audit.
+
+## Regression (positive / negative)
+
+Every important boundary needs both.
+
+| Boundary | Positive | Negative |
+|----------|----------|----------|
+| Anonymous support POST | — | 403/login after P2 |
+| Youth Counselor billing URL | — | 403 GET and POST |
+| Ltd billing payment | cash POST 200 | refund POST 403; plan save 403 |
+| Request-only charge | creates pending task, ledger unchanged | second execute 403 |
+| Approver | approve then one ledger line | requester cannot approve self |
+| Stale payload | amount changed on family → status stale, no post | — |
+| Site 18 staff | family 18 visible | `?unit=26` ignored; family 26 403 |
+| Super Admin All Sites | org KPIs | — |
+| AI | allowlisted GET | charge-descriptions 403; post-due 403; approve 403 |
+| Parent | own billing | other family 404 |
+| Preview GET billing | ledger count unchanged | — |
+| Catch-up select week 2 only | rejected if week 1 unposted | — |
+| Duplicate issue_key | one open task | second run updates same row |
+| Preview mode production | process refuses | — |
+| Rate limit | 5th login failure delayed | — |
+
+SQLite + PostgreSQL CI for each of the above in the PR that introduces the behavior.
+
+## Independently reviewable security PRs
+
+1. P2: S1, S2, S4, S7, S8, S9, S16 login throttle.
+2. P3: Super Administrator flag (S3).
+3. P6: effective_permissions (S5, S6, S10, S12–S14).
+4. P8–P9: task/approval integrity.
+5. MFA follow-up after Jakera picks a method.

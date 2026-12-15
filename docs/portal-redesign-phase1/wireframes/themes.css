@@ -315,6 +315,7 @@ body[data-nav-state="collapsed"] .bubble .dot { margin: 0; display: block !impor
 .bubble.c-purple { --bubble: #9c27b0; }
 .bubble.c-indigo { --bubble: #5c6bc0; }
 .bubble.c-slate { --bubble: #78909c; }
+.bubble.c-yellow { --bubble: #ffcc00; color: #9a5b00; }
 .bubble.c-brown { --bubble: #8d6e63; }
 
 .board-page {

@@ -1,4 +1,4 @@
-# YEA Portal Redesign — Phase 1 (revised)
+# YEA Portal Redesign — Phase 1 (owner policies + Task Center)
 
 **Status:** Proposal, audit, and synthetic wireframes only. Live portal code is unchanged.
 
@@ -6,31 +6,27 @@
 **Branch:** `cursor/portal-redesign-phase1-c466`  
 **Base:** `main` at `6c5d4fe` (PRs #162, #163, #164 preserved)
 
-Jakera and ChatGPT reviewed the first proposal. This package incorporates the revised requirements: one unified internal portal, granular permissions, colorful expandable navigation, financial accuracy, and five optional visual themes (theme **implementation is deferred**).
+A **separate agent** implements targeted financial calculation corrections from `main`. This branch does not modify billing source.
 
 ## Start here
 
-1. [`REVISION.md`](REVISION.md) — decisions, priorities, and what changed after review.
-2. [`UNIFIED-PORTAL.md`](UNIFIED-PORTAL.md) — one login, one shell, migration from admin/staff sessions.
-3. [`PERMISSIONS.md`](PERMISSIONS.md) — Super Administrator, role templates, individual flags, previews.
-4. [`NAVIGATION.md`](NAVIGATION.md) — Options A, B, and C with colorful bubbles; **Option A recommended**.
-5. [`SECURITY.md`](SECURITY.md) — classified auth findings and regression matrix.
-6. [`FINANCIAL-ACCURACY.md`](FINANCIAL-ACCURACY.md) — independent billing review (includes **F-01** 4Cs scholarship preview).
-7. [`BILLING-SCHEDULE-AUDIT.md`](BILLING-SCHEDULE-AUDIT.md) — read-only schedule report design.
-8. Original inventory: [`PROPOSAL.md`](PROPOSAL.md) (first submission; still accurate as the as-is audit).
+1. [`DECISIONS.md`](DECISIONS.md) — **confirmed owner policies** and remaining questions.
+2. [`TASK-CENTER.md`](TASK-CENTER.md) — Tasks nav, reuse of AI approval infrastructure.
+3. [`APPROVALS.md`](APPROVALS.md) — four permission levels and default approval-required actions.
+4. [`AUDIT-ENGINE.md`](AUDIT-ENGINE.md) — scheduled/event audits → Task Center, no duplicates.
+5. [`SECURITY.md`](SECURITY.md) — Class 1 remediations before unify; regression matrix.
+6. [`ROADMAP.md`](ROADMAP.md) — small PRs P1–P16, no theme replacement.
+7. [`NAVIGATION.md`](NAVIGATION.md) — Option A + Tasks.
+8. [`BILLING-SCHEDULE-AUDIT.md`](BILLING-SCHEDULE-AUDIT.md) — updated for Thursday / month-end defaults.
+9. [`FINANCIAL-ACCURACY.md`](FINANCIAL-ACCURACY.md) — F-01 still high; F-10 preserve; separate agent owns code fixes.
+10. [`UNIFIED-PORTAL.md`](UNIFIED-PORTAL.md) · [`PERMISSIONS.md`](PERMISSIONS.md) · [`REVISION.md`](REVISION.md) (earlier review) · [`PROPOSAL.md`](PROPOSAL.md) (as-is inventory).
 
-## Wireframes (open in a browser — no Terminal required after clone)
+## Wireframes
 
-Open [`wireframes/index.html`](wireframes/index.html) from GitHub (raw is not styled) **or** open the file locally after cloning. Controls:
+[`wireframes/index.html`](wireframes/index.html) — **existing YEA identity only** (logo, Biome, colorful bubbles). Theme 2–5 screenshots are historical.
 
-- Navigation Option A / B / C
-- Role (Super Administrator, Program Director, Unit Director, Front Desk, Youth Counselor, limited billing, AI)
-- Theme 1–5 (preview only)
-- Desktop / Tablet / Phone
-- Screens: dashboards, permissions, family, billing, schedule audit, Parent Portal
+PNG gallery: [`screenshots/README.md`](screenshots/README.md) (GitHub, no extra software).
 
-PNG captures for GitHub review (no extra software): [`screenshots/`](screenshots/).
+## Limits
 
-## Phase 1 limits (still honored)
-
-No live redesign, no production data, no posting charges, scheduler stays off, no staging, no Careers / Management / Training Academy, no Parent Portal implementation.
+No merge/deploy, no live templates, no auth rewrite, no financial code on this branch, no production records, no posting, scheduler off, no staging, no paid infra, no Careers/Management/Training Academy, no replacement theme, no interference with the financial-correction agent.
