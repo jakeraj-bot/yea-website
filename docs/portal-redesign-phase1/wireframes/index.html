@@ -1004,19 +1004,19 @@
                 <h1>Selective catch-up (not a payment)</h1>
               </div>
               <div class="content">
-                <div class="callout">Posts ledger charges only. Collecting cash/card is a separate payment action. Max 8 periods. Cannot skip an earlier unposted 4Cs week. Duplicate-risk rows are unchecked.</div>
+                <div class="callout">Chronological. Max 8 eligible periods. Each period: post, waive, defer, or investigate. Document why unbilled. Cannot skip an earlier unposted 4Cs week. Duplicate-risk rows stay unchecked. Posting ≠ collecting.</div>
                 <article class="card">
                   <table class="data">
-                    <thead><tr><th></th><th>Member</th><th>Period</th><th>Service</th><th class="num">Gross</th><th class="num">Discount</th><th class="num">Net</th><th>Note</th></tr></thead>
+                    <thead><tr><th>Decision</th><th>Member</th><th>Period</th><th>Service</th><th class="num">Gross</th><th class="num">Discount</th><th class="num">Net</th><th>Note</th></tr></thead>
                     <tbody>
-                      <tr><td><input type="checkbox" checked disabled></td><td>Eli Brooks</td><td>Thu Nov 6</td><td>CC WK 10</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td>First hole — required if later weeks selected</td></tr>
-                      <tr><td><input type="checkbox" checked disabled></td><td>Eli Brooks</td><td>Thu Nov 13</td><td>CC WK 11</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td></td></tr>
-                      <tr><td><input type="checkbox" disabled></td><td>Eli Brooks</td><td>Thu Nov 20</td><td>CC WK 12</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td>Left unchecked — will not advance past this hole</td></tr>
-                      <tr><td><input type="checkbox" disabled></td><td>Luis Rivera</td><td>Thu Dec 18</td><td>CC WK 16</td><td class="num">$26.50</td><td class="num">$16.50</td><td class="num">$10.00</td><td>F-01 net after scholarship (after finance agent)</td></tr>
+                      <tr><td><select><option selected>Post</option><option>Waive</option><option>Defer</option><option>Investigate</option></select></td><td>Eli Brooks</td><td>Thu Nov 6</td><td>CC WK 10</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td>First hole — required if later weeks posted</td></tr>
+                      <tr><td><select><option selected>Post</option><option>Waive</option><option>Defer</option><option>Investigate</option></select></td><td>Eli Brooks</td><td>Thu Nov 13</td><td>CC WK 11</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td></td></tr>
+                      <tr><td><select><option>Post</option><option>Waive</option><option selected>Defer</option><option>Investigate</option></select></td><td>Eli Brooks</td><td>Thu Nov 20</td><td>CC WK 12</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$70.00</td><td>Reason: confirm closure — cannot post WK 13 until this is decided</td></tr>
+                      <tr><td><select><option>Post</option><option selected>Waive</option><option>Defer</option><option>Investigate</option></select></td><td>Sample</td><td>Thu Dec 31</td><td>CC WK 17</td><td class="num">$70.00</td><td class="num">$0.00</td><td class="num">$0.00</td><td>Fully closed week — nonbillable; keep week number</td></tr>
                     </tbody>
                   </table>
-                  <p><strong>Scope:</strong> 2 charges · net $140.00 · Eli Brooks only · School 26. Payment not included.</p>
-                  <button class="btn btn-primary" type="button">Submit for approval (or Super Admin direct)</button>
+                  <p><strong>Scope:</strong> 2 posts · net $140.00 · Eli Brooks · School 26. WK 17 waived (closed). Payment not included. Jakera approval required.</p>
+                  <button class="btn btn-primary" type="button">Submit for Jakera approval</button>
                 </article>
               </div>
             </section>
@@ -1328,14 +1328,183 @@
               </div>
             </section>
 
-            <!-- 12. AI -->
-            <section class="screen" id="screen-ai">
+            <section class="screen" id="screen-recon">
               <div class="page-head">
-                <p class="crumb">Overview / AI assistant</p>
-                <h1>AI Administrative Assistant</h1>
+                <p class="crumb">Finances / Attendance reconciliation</p>
+                <h1>Attendance-to-billing reconciliation</h1>
               </div>
               <div class="content">
-                <div class="callout">Existing safeguards from PR #162 stay: default-deny HTTP, Jakera-only approve, prohibited payment/refund/permission categories, no ChatGPT API/MCP in this phase.</div>
+                <div class="callout">After a <strong>completed</strong> program week. Missing marks are not absences. Before-care and after-school independently. No auto refunds. Reuses absence-charge alerts as an investigation queue.</div>
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-green)"><span class="label">Attended, uncharged</span><span class="value">2</span></div>
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Full-week absence charged</span><span class="value">1</span></div>
+                  <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Incomplete attendance</span><span class="value">3</span></div>
+                  <div class="stat" style="--accent:#c62828"><span class="label">Closed week charged</span><span class="value">1</span></div>
+                </div>
+                <article class="card">
+                  <table class="data">
+                    <thead><tr><th>Member / plan</th><th>Week</th><th>Attendance</th><th>Ledger</th><th>Action</th></tr></thead>
+                    <tbody>
+                      <tr><td>J. Alvarez · after-school private</td><td>CC WK 15</td><td>Mon–Wed present</td><td>No charge</td><td><span class="pill pill-warn">Propose $70 charge</span></td></tr>
+                      <tr><td>E. Chen · after-school private</td><td>CC WK 14</td><td>Confirmed 0 days (roster complete)</td><td>$70 + $20 schol · net $50</td><td><span class="pill pill-ok">Credit $50 net (not $70)</span></td></tr>
+                      <tr><td>L. Rivera · before-care</td><td>CC WK 15</td><td>Missing Tue checkout</td><td>$50 charged</td><td><span class="pill pill-alert">Investigate — do not credit</span></td></tr>
+                      <tr><td>Sample · after-school</td><td>CC WK 17 closed</td><td>Nonbillable week</td><td>$70 posted</td><td><span class="pill pill-alert">Reverse weekly portion</span></td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">4Cs rows stay investigate until subsidy rules are confirmed. Summer registered weeks are excluded from absence credits.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-auditdash">
+              <div class="page-head">
+                <p class="crumb">Finances / Comprehensive audit</p>
+                <h1>Initial comprehensive portal audit</h1>
+                <div class="actions"><button class="btn" type="button">Pause</button><button class="btn btn-primary" type="button" disabled>Run (not authorized in this PR)</button></div>
+              </div>
+              <div class="content">
+                <div class="callout safe">Synthetic progress only. Independent of the billing scheduler. Resumable batches on existing Render. No production execution.</div>
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Coverage</span><span class="value">38%</span><span class="hint">School 18 then 26</span></div>
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Actionable findings</span><span class="value">24</span></div>
+                  <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Failed checks</span><span class="value">1</span></div>
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">Unresolved periods</span><span class="value">CC WK 12–16</span></div>
+                </div>
+                <article class="card">
+                  <h2>Check classes</h2>
+                  <p>Attendance · billing · enrollment · scholarships · 4Cs · payments · balances · documents · staff compliance · security · operations.</p>
+                  <table class="data">
+                    <thead><tr><th>Batch</th><th>Watermark</th><th>New findings</th><th>Status</th></tr></thead>
+                    <tbody>
+                      <tr><td>A-ATT after-school 18</td><td>child id 4402</td><td>12</td><td><span class="pill pill-ok">Complete</span></td></tr>
+                      <tr><td>A-FIN ledger vs balance</td><td>ledger id 8811</td><td>4</td><td><span class="pill pill-info">Running</span></td></tr>
+                      <tr><td>Security grants</td><td>—</td><td>0</td><td><span class="pill pill-warn">Queued</span></td></tr>
+                    </tbody>
+                  </table>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-auditfinding">
+              <div class="page-head">
+                <p class="crumb">Audit / A-ATT-ABSENT-CHARGED:plan:4481:WK14</p>
+                <h1>Finding · confirmed full-week absence with charge</h1>
+              </div>
+              <div class="content">
+                <div class="grid-2">
+                  <article class="card">
+                    <h2>Evidence</h2>
+                    <table class="data">
+                      <tbody>
+                        <tr><th>Rule</th><td>School-year private weekly · 0 attendance → no tuition</td></tr>
+                        <tr><th>Current</th><td>Charge $70.00 + scholarship −$20.00 · net $50.00</td></tr>
+                        <tr><th>Expected</th><td>Net credit $50.00 (reverse both lines)</td></tr>
+                        <tr><th>Roster</th><td>Mon–Fri marked absent · checkouts complete</td></tr>
+                      </tbody>
+                    </table>
+                  </article>
+                  <article class="card">
+                    <h2>Resolution</h2>
+                    <select><option>Approve correction</option><option>Resolved — no further action</option><option>Assign to staff</option><option>Request information</option><option>Investigate</option><option>Defer</option></select>
+                    <label class="muted">Notes<textarea rows="3" readonly>Confirm summer vs school-year program. This row is after-school 2026–27.</textarea></label>
+                    <p class="muted">Identical resolved keys do not reopen unless facts or the rule change.</p>
+                  </article>
+                </div>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-chargeform">
+              <div class="page-head">
+                <p class="crumb">Finances / Manual charge</p>
+                <h1>Manual tuition charge with scholarship</h1>
+                <div class="actions"><button class="btn btn-primary" type="button">Submit for Jakera approval</button></div>
+              </div>
+              <div class="content">
+                <div class="callout">Eligible scholarships listed for this member, plan, and service date only. Membership and late fees stay unselected. Charge + discount post atomically after approval. Current proportional formula unchanged.</div>
+                <article class="card">
+                  <div class="form-grid">
+                    <label>Member<input value="Ethan Chen · School 18" readonly></label>
+                    <label>Program / plan<select><option selected>After-school 2026–27 · weekly private</option><option>Before-care (independent)</option></select></label>
+                    <label>Charge type<select><option selected>Tuition</option><option>Membership (no scholarship)</option></select></label>
+                    <label>Service period<select><option selected>CC WK 15 · Dec 14–18</option><option disabled>CC WK 17 · closed</option></select></label>
+                    <label>Regular gross<input value="$70.00" readonly></label>
+                    <label>Eligible scholarship<select><option selected>YEA fund · full $70 · family $50 · 12/1–6/30</option><option>None</option></select></label>
+                    <label>Treatment<select><option selected>Apply ratio (gross before scholarship)</option><option>Do not apply</option><option>Override — amount is final obligation</option></select></label>
+                    <label>Discount<input value="$20.00" readonly></label>
+                    <label>Net family obligation<input value="$50.00" readonly></label>
+                    <label class="span-2">Reason<textarea rows="2" readonly>Missed weekly tuition after enrollment mid-week. Sample only.</textarea></label>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-aipersonal">
+              <div class="page-head">
+                <p class="crumb">My AI Assistant · Jakera only</p>
+                <h1>Private administrative assistant</h1>
+              </div>
+              <div class="content">
+                <div class="callout">Not a Tasks filter. Staff and the <code>yea-ai</code> service account cannot open this page. Deterministic summaries only — no paid ChatGPT/MCP. PR #162 request ids preserved.</div>
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Approvals waiting</span><span class="value">4</span></div>
+                  <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Audit findings</span><span class="value">7</span></div>
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Overdue staff tasks</span><span class="value">3</span></div>
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">AI requests</span><span class="value">2</span></div>
+                </div>
+                <div class="grid-2">
+                  <article class="card">
+                    <h2>Prioritized for you</h2>
+                    <ul class="alert-list">
+                      <li><span>Refund $30 Rivera — pending your approval</span><span class="muted">YEA-TSK-0142</span></li>
+                      <li><span>CC WK 17 closed week still charged (sample)</span><span class="muted">A-ATT-CLOSED</span></li>
+                      <li><span>Draft reminder: lesson plans due Thursday 4 PM</span><span class="muted">Deterministic</span></li>
+                    </ul>
+                  </article>
+                  <article class="card">
+                    <h2>PR #162 queue (unchanged ids)</h2>
+                    <p>YEA-AI-000021 Update grade · pending. Prohibited payment/refund/permission still blocked at submit.</p>
+                    <p class="muted">Conversational Q&amp;A needs a future connected service — not authorized.</p>
+                  </article>
+                </div>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-mfa">
+              <div class="page-head">
+                <p class="crumb">Settings / Security</p>
+                <h1>MFA enrollment and trusted devices</h1>
+              </div>
+              <div class="content">
+                <div class="callout safe">Need two methods: passkey and authenticator app, plus recovery codes. SMS is not for sale. Shared school computers cannot persist trust.</div>
+                <div class="grid-2">
+                  <article class="card">
+                    <h2>Enrolled methods</h2>
+                    <table class="data">
+                      <tbody>
+                        <tr><th>Passkey</th><td>This laptop · preferred</td></tr>
+                        <tr><th>Authenticator TOTP</th><td>Enrolled</td></tr>
+                        <tr><th>Recovery codes</th><td>8 remaining · hashed at rest</td></tr>
+                        <tr><th>SMS</th><td>Not available</td></tr>
+                      </tbody>
+                    </table>
+                  </article>
+                  <article class="card">
+                    <h2>Trusted private devices</h2>
+                    <p>Home laptop · expires in 22 of 30 days. <button class="btn" type="button">Revoke</button></p>
+                    <p class="muted">Fresh MFA for new devices, refunds, permission changes, and security settings. Password reset clears trust.</p>
+                  </article>
+                </div>
+              </div>
+            </section>
+
+            <!-- 12. AI service account queue (PR #162) -->
+            <section class="screen" id="screen-ai">
+              <div class="page-head">
+                <p class="crumb">Restricted service account</p>
+                <h1>AI Administrative Assistant (submit queue)</h1>
+              </div>
+              <div class="content">
+                <div class="callout">PR #162 default-deny retained. This is <strong>not</strong> Jakera’s My AI Assistant. Service account cannot self-approve, execute payments, or manage permissions.</div>
                 <article class="card">
                   <h2>Pending requests (sample)</h2>
                   <table class="data">

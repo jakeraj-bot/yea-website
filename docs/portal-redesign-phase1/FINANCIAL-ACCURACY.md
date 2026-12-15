@@ -10,9 +10,9 @@
 
 | Topic | CONFIRMED POLICY (code comments / tests) | CODE BEHAVIOR | UNRESOLVED / AMBIGUOUS |
 |--------|------------------------------------------|---------------|-------------------------|
-| Weekly 4Cs post day | Thursday post covers the **following** school week (`week_monday_covered_by_thursday`) | `_4cs_period_for_plan` / `parent_period_for_weekly_thursday_post_child` | Whether private-pay weekly must also post on Thursday vs any `charge_weekday` |
+| Weekly 4Cs post day | Thursday post covers the **following** school week (`week_monday_covered_by_thursday`) | `_4cs_period_for_plan` / `parent_period_for_weekly_thursday_post_child` | Private weekly **default** Thursday; existing non-Thursday = read-only audit + approved exceptions |
 | Private weekly CC weeks | `following_service_weeks_for_charge` uses **same Thursday → next Monday** rule as 4Cs | `program_weeks_covering_charge` → 1 week; charge **amount** = `billing_amount` (flat) | **Not** `weekly_rate × 1`; staff must set period amount. Biweekly is flat `billing_amount` for **2** CC weeks, not `2 × weekly` |
-| Monthly private | `monthly_charge_details`: `weekly_rate × week_count`, weeks from configured month (Thursday ownership) | Sep 2026 → 4 weeks × $70 = $280 (tested) | Whether scholarship should scale per week vs on total (code: same ratio on total charge when posted) |
+| Monthly private | Last day of **preceding** month → upcoming month; Thursday owns week including Dec/Jan; closed weeks excluded | `billing_month_date_for_charge` Nov 30 → Dec; `numbered_weeks_for_month` | CC WK 17 2026–27 must be nonbillable; 4Cs absence credits not auto-private |
 | 4Cs amounts | Parent ledger = sum of `contract_week.parent_amount` only; agency rates separate | `period_parent_total` / `_period_from_remaining_weeks` | Variable daily copay tiers (`use_variable_rates`) — logic exists but field-level audit not exhaustively traced |
 | Expired 4Cs | No covering profile → skip period, **advance** schedule (do not clear plan) | `agency_profile_covering`; missing period → `_advance_4cs_schedule` | Staff may see “skipped” while calendar still shows overdue `next_charge_date` until advanced |
 | Zero copay | Legitimate when auth says $0; marks `zero_copay`, still advances / marks posted | `_post_4cs_copay_period` | Eligibility query still allows `billing_amount=0` if `has_4cs` |

@@ -137,7 +137,20 @@ async function main() {
     ["super", "taskreview", "desktop", "task-review-desktop.png"],
     ["super", "taskreview", "phone", "task-review-phone.png"],
     ["super", "taskoverdue", "desktop", "task-overdue-desktop.png"],
-    ["super", "taskoverdue", "phone", "task-overdue-phone.png"]
+    ["super", "taskoverdue", "phone", "task-overdue-phone.png"],
+    ["super", "recon", "desktop", "attendance-recon-desktop.png"],
+    ["super", "recon", "phone", "attendance-recon-phone.png"],
+    ["super", "auditdash", "desktop", "audit-dashboard-desktop.png"],
+    ["super", "auditdash", "phone", "audit-dashboard-phone.png"],
+    ["super", "auditfinding", "desktop", "audit-finding-desktop.png"],
+    ["super", "auditfinding", "phone", "audit-finding-phone.png"],
+    ["super", "chargeform", "desktop", "charge-scholarship-desktop.png"],
+    ["super", "chargeform", "phone", "charge-scholarship-phone.png"],
+    ["super", "aipersonal", "desktop", "ai-assistant-desktop.png"],
+    ["super", "aipersonal", "phone", "ai-assistant-phone.png"],
+    ["yc", "dashboard", "desktop", "ai-assistant-hidden-yc.png"],
+    ["super", "mfa", "desktop", "mfa-enrollment-desktop.png"],
+    ["super", "mfa", "phone", "mfa-enrollment-phone.png"]
   ];
   for (const [role, screen, size, name] of taskShots) {
     await configure(page, { role, nav: "a", theme: "t1", screen, size, collapsed: false, mode: "staff" });

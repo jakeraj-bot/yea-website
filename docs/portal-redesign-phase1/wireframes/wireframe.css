@@ -679,7 +679,11 @@ table.data tbody tr:hover { background: var(--yea-yellow-soft); }
 .viewport[data-size="phone"] #screen-taskoverdue table.data th:nth-child(n+5),
 .viewport[data-size="phone"] #screen-taskoverdue table.data td:nth-child(n+5),
 .viewport[data-size="phone"] #screen-auditrouting table.data th:nth-child(n+4),
-.viewport[data-size="phone"] #screen-auditrouting table.data td:nth-child(n+4) {
+.viewport[data-size="phone"] #screen-auditrouting table.data td:nth-child(n+4),
+.viewport[data-size="phone"] #screen-recon table.data th:nth-child(n+4),
+.viewport[data-size="phone"] #screen-recon table.data td:nth-child(n+4),
+.viewport[data-size="phone"] #screen-auditdash table.data th:nth-child(n+3),
+.viewport[data-size="phone"] #screen-auditdash table.data td:nth-child(n+3) {
   display: none;
 }
 

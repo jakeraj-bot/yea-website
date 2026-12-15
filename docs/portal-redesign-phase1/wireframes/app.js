@@ -5,6 +5,9 @@
       { id: "home", label: "Home", color: "blue", items: [
         { id: "dashboard", label: "Dashboard", perm: "dashboard" }
       ]},
+      { id: "aihome", label: "My AI Assistant", color: "pink", items: [
+        { id: "aipersonal", label: "Private assistant", perm: "aiJakera" }
+      ]},
       { id: "tasks", label: "Tasks", color: "yellow", items: [
         { id: "mytasks", label: "My tasks", perm: "tasks" },
         { id: "staffoverview", label: "Staff tasks", perm: "tasksManage" },
@@ -16,8 +19,7 @@
         { id: "tasks", label: "Task Center", perm: "tasksManage" },
         { id: "taskdetail", label: "Approval request", perm: "tasksManage" },
         { id: "correction", label: "Audit correction", perm: "tasksManage" },
-        { id: "catchup", label: "Selective catch-up", perm: "billingPreview" },
-        { id: "ai", label: "AI submissions", perm: "ai" }
+        { id: "catchup", label: "Catch-up", perm: "billingPreview" }
       ]},
       { id: "members", label: "Members", color: "teal", items: [
         { id: "families", label: "Families", perm: "families" },
@@ -30,9 +32,12 @@
       ]},
       { id: "finances", label: "Finances", color: "green", items: [
         { id: "billing", label: "Member billing", perm: "billingView" },
+        { id: "recon", label: "Attendance reconciliation", perm: "billingView" },
+        { id: "chargeform", label: "Manual charge + scholarship", perm: "billingSensitive" },
         { id: "preview", label: "Recurring preview", perm: "billingPreview" },
         { id: "fourcs", label: "4Cs", perm: "fourcs" },
-        { id: "schedule", label: "Schedule audit", perm: "scheduleAudit" }
+        { id: "schedule", label: "Schedule audit", perm: "scheduleAudit" },
+        { id: "auditdash", label: "Comprehensive audit", perm: "scheduleAudit" }
       ]},
       { id: "programs", label: "Programs", color: "purple", items: [
         { id: "programs", label: "Programs & calendar", perm: "programs" }
@@ -45,7 +50,8 @@
       ]},
       { id: "settings", label: "Settings", color: "brown", items: [
         { id: "settings", label: "Sites & configuration", perm: "settings" },
-        { id: "accounts", label: "Staff & permissions", perm: "accounts" }
+        { id: "accounts", label: "Staff & permissions", perm: "accounts" },
+        { id: "mfa", label: "MFA & devices", perm: "settings" }
       ]}
     ],
     b: [
@@ -67,9 +73,12 @@
       ]},
       { id: "finance", label: "Finance", color: "green", items: [
         { id: "billing", label: "Member billing", perm: "billingView" },
+        { id: "recon", label: "Attendance reconciliation", perm: "billingView" },
+        { id: "chargeform", label: "Manual charge + scholarship", perm: "billingSensitive" },
         { id: "preview", label: "Recurring preview", perm: "billingPreview" },
         { id: "fourcs", label: "4Cs", perm: "fourcs" },
-        { id: "schedule", label: "Schedule audit", perm: "scheduleAudit" }
+        { id: "schedule", label: "Schedule audit", perm: "scheduleAudit" },
+        { id: "auditdash", label: "Comprehensive audit", perm: "scheduleAudit" }
       ]},
       { id: "edu", label: "Education", color: "purple", items: [
         { id: "programs", label: "Programs", perm: "programs" }
@@ -99,9 +108,12 @@
       ]},
       { id: "billing", label: "Billing", color: "green", items: [
         { id: "billing", label: "Member billing", perm: "billingView" },
+        { id: "recon", label: "Attendance reconciliation", perm: "billingView" },
+        { id: "chargeform", label: "Manual charge + scholarship", perm: "billingSensitive" },
         { id: "preview", label: "Recurring preview", perm: "billingPreview" },
         { id: "fourcs", label: "4Cs", perm: "fourcs" },
-        { id: "schedule", label: "Schedule audit", perm: "scheduleAudit" }
+        { id: "schedule", label: "Schedule audit", perm: "scheduleAudit" },
+        { id: "auditdash", label: "Comprehensive audit", perm: "scheduleAudit" }
       ]},
       { id: "messages", label: "Messages", color: "indigo", items: [
         { id: "comms", label: "Inbox", perm: "comms" }
@@ -121,7 +133,7 @@
   };
 
   const ALL_PERMS = [
-    "dashboard", "tasks", "tasksAssign", "tasksManage", "ai", "families", "applications", "ops", "billingView",
+    "dashboard", "tasks", "tasksAssign", "tasksManage", "ai", "aiJakera", "families", "applications", "ops", "billingView",
     "billingPay", "billingPreview", "billingSensitive", "fourcs", "scheduleAudit",
     "programs", "comms", "reports", "settings", "accounts"
   ];
@@ -193,7 +205,13 @@
     ["tasks", "Task Center (mixed inbox)"],
     ["taskdetail", "Approval request detail"],
     ["correction", "System correction proposal"],
-    ["catchup", "Selective catch-up"],
+    ["catchup", "Chronological catch-up"],
+    ["recon", "Attendance-to-billing reconciliation"],
+    ["auditdash", "Comprehensive audit dashboard"],
+    ["auditfinding", "Audit finding resolution"],
+    ["chargeform", "Manual charge with scholarship"],
+    ["aipersonal", "Private AI Administrative Assistant"],
+    ["mfa", "MFA and trusted devices"],
     ["approvalsconfig", "Approval permission config"],
     ["ops", "Operations / Today"],
     ["families", "Families"],

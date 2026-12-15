@@ -11,7 +11,7 @@ View does **not** imply request. Request does **not** imply approve. Approve doe
 
 Self-approval is forbidden. Super Administrator may take **direct** action on most operational transactions (still audited) but **cannot** silently grant Super Administrator to others without the protected assignment flow.
 
-Jakera configures which sensitive actions require **her** approval vs a delegated approver role. Delegation, if added later, is explicit and limited.
+**D28:** Sensitive **financial** approvals are **Jakera-only** initially unless she **explicitly** delegates. Delegation is explicit, limited, and audited. Child-safety and legally required reporting stay **direct** (no queue).
 
 ## Default approval-required (recommended)
 
@@ -23,14 +23,15 @@ Jakera configures which sensitive actions require **her** approval vs a delegate
 | Delete / void / reverse charge | Request; **prefer void/reversal**, not hard delete |
 | Change posted amount or historical description | Request |
 | Credit / waive | Request |
-| Refund | Request (Jakera-only recommended) |
+| Refund | Request — **Jakera-only** until she delegates |
+| Delete / reverse / modify **payment** | Request — not Front Desk direct |
 | Add/change scholarship or discretionary discount | Request |
 | Create/change billing plan or schedule | Request |
 | Override tuition calculation | Request + reason |
 | Post missed periods (catch-up) | Request unless Super Administrator / explicit catch-up execute |
 | Reverse/delete payment | Request |
 | Backdate financial transaction | Request |
-| **Record cash/check payment** | **Direct** for employees with `billingPay` (full audit) |
+| **Record cash/check payment** | **Direct** for Front Desk / limited billing with **explicit** `billingPay` (D27, full audit) |
 
 ### Attendance / enrollment
 

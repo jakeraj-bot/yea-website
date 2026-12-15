@@ -11,9 +11,10 @@ The Task Center serves **administrators and employees**. It is the centralized w
 1. **System audit tasks** — discrepancies from the audit engine ([`AUDIT-ENGINE.md`](AUDIT-ENGINE.md)).
 2. **Employee approval requests** — proposed transactions the actor cannot execute ([`APPROVALS.md`](APPROVALS.md)).
 3. **Staff operational tasks** — assigned work: corrections, compliance, lesson plans, documentation, inventory, follow-ups.
-4. **AI submissions** — PR #162 requests, still Jakera-only to approve.
 
 Keep these kinds **visually and in filters** distinct. Completing a staff task never executes a refund, plan change, or other sensitive action by itself.
+
+**AI submissions are not a Task Center kind.** Jakera’s private assistant is a separate primary nav bubble ([`AI-ASSISTANT.md`](AI-ASSISTANT.md)). Staff never see that workspace. The restricted service account still uses PR #162 `PortalAIRequest` routes.
 
 ## Assignment never grants permissions
 
@@ -28,18 +29,20 @@ If the assignee lacks permission for a linked family, ledger, or document:
 
 Deactivation: inactive staff lose My Tasks access; historical rows remain for authorized administrators. Permission changes are re-evaluated on every GET.
 
-## Reuse PR #162 (do not duplicate)
+## Relationship to PR #162 (adapter, do not merge tables)
 
-| Building block | Reuse |
-|----------------|--------|
-| `PortalAIRequest` | Generalize to `PortalTask` with `kind=approval\|audit\|staff\|ai` |
-| Statuses | Keep approval statuses; **staff tasks use a parallel lifecycle** (below) |
-| Payload + snapshot_hash | Approval requests only |
+The earlier sketch that generalized `PortalAIRequest` → `PortalTask` **kind=ai** is **withdrawn**. Merging would risk weakening default-deny, `public_id`, and prohibited categories.
+
+| Building block | How Tasks reuses it |
+|----------------|---------------------|
+| `PortalAIRequest` | **Stays.** Jakera-only AI queue. Optional JSON link `related_issue_key` / draft staff task id |
+| Employee approvals / audit / staff work | New `PortalTask` (kinds `approval`, `audit`, `staff` only) |
+| Payload + snapshot_hash | Approval-kind `PortalTask` **and** unchanged AI requests |
 | Idempotency / `issue_key` | Audit + recurring instance keys |
-| `PortalAIAuditEvent` | `PortalTaskEvent` append-only for **all** kinds |
-| AI default-deny + prohibited categories | Unchanged. AI is **not** a staff assignee and cannot complete operational tasks for others |
+| `PortalAIAuditEvent` | Pattern for `PortalTaskEvent` — **separate** table |
+| AI default-deny + prohibited categories | Unchanged. Service account is **not** a staff assignee |
 
-One table, four kinds. Do not build a second product.
+Three products: private AI · audit engine · Task Center. Shared allowlisted services only.
 
 ## Administrator capabilities (staff tasks)
 
@@ -157,7 +160,9 @@ Filters, search, authorized CSV (same permission as on-screen). Export still omi
 
 ## Navigation
 
-Tasks → My tasks · Create & assign · Recurring templates · Audit routing · Oversight · Pending approvals · Audit findings · AI submissions.
+Tasks → My tasks · Create & assign · Recurring templates · Audit routing · Oversight · Pending approvals · Audit findings · History.
+
+**My AI Assistant** is a **separate** primary bubble (Jakera only), not nested under Tasks.
 
 ## Permissions
 

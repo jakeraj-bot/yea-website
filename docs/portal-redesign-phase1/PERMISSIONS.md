@@ -67,7 +67,8 @@ Each module has view + actions. Sensitive financial and account-management actio
 | Reports | view | **export / print** |
 | Settings | — | units, fees, scholarships |
 | Accounts | staff list | invite, edit permissions, assign sites |
-| AI assistant | queue | approve (Jakera only) |
+| AI assistant | queue (service account) | approve (Jakera only) |
+| My AI Assistant | Jakera human account only | never granted via template |
 | Tasks | My Tasks (`tasks.view_own`) | assign (`tasks.assign`), manage/review (`tasks.manage`), approve transactions (`tasks.approve_transactions`, separate) |
 
 **Read-only** is `view` without mutating actions.
@@ -97,7 +98,7 @@ Every permission or site change writes `PortalActivityEvent` (or a dedicated per
 
 ### AI
 
-Keep middleware default-deny, page allowlists, all billing writes false, Jakera-only approval. Unified shell still hides Settings / permission management / charge descriptions / billing permissions.
+Keep middleware default-deny, page allowlists, all billing writes false, Jakera-only approval. Unified shell still hides Settings / permission management / charge descriptions / billing permissions. **My AI Assistant** is never granted by a role template.
 
 ### Task assignment vs access
 

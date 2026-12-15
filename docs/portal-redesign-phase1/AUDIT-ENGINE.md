@@ -12,6 +12,18 @@ Configurable, **read-mostly** checks that open Task Center items. Independent of
 - Writes: task rows and audit events only. **Never** post ledger, change plans, or mark contract weeks from the auditor.
 - Failed runs record `PortalAuditRun` status=failed; they do not leave half-open execute payloads.
 
+## Initial comprehensive baseline (D29 — design only)
+
+Jakera wants the **first authorized** audit to cover historical portal records across applicable school sites and programs. **No production execution in this PR.**
+
+Bounded, **resumable** `PortalAuditRun` (watermark per check: last `id` / `updated_at` / site). Classes: attendance, billing, enrollment, scholarships, 4Cs, payments, balances, documents, staff compliance, security, system operations.
+
+UI: progress %, records scanned vs estimated, unresolved periods, failed checks, actionable findings. Pause/resume. Time budget ~60s/batch on existing Render; max 500 new findings per batch; `.iterator()`; skip locked rows.
+
+Each finding: evidence, affected records, rule id, current vs expected, proposed correction **when reliable**. Options: **Approve correction** · **Resolved — no further action** · **Assign to staff** · **Request information** · **Investigate** · **Defer**. Resolution notes required. Complete history retained.
+
+Do not recreate a finding whose `issue_key` was resolved unless **facts or the rule** changed (`supersedes_id`). After baseline: incremental (watermark), event-triggered, and Super Administrator manual runs. **Never** use `PORTAL_BILLING_SCHEDULER`.
+
 ## Frequencies
 
 | Class | When |
@@ -50,7 +62,9 @@ Duplicate `issue_key` updates the open task (assignee unchanged unless the route
 | A-FIN-PAY | Stripe payment without ledger (where webhook evidence exists) | Investigate | None |
 | A-FIN-JOB | Failed billing command / lock leftover | Confirmed | None |
 
-F-01 preview net remains a **code fix** for the separate financial agent, not a per-family task flood.
+Attendance-to-billing checks: [`ATTENDANCE-RECONCILIATION.md`](ATTENDANCE-RECONCILIATION.md) (`A-ATT-*`). They feed this engine with the same `issue_key` rules.
+
+F-01 preview net remains a **code fix** for the separate financial agent (PR #166), not a per-family task flood.
 
 ## Operational / security checks
 

@@ -40,6 +40,24 @@
 | --- | --- | --- |
 | ![Phone overview](tasks/staff-overview-phone.png) | ![Phone my tasks](tasks/my-tasks-phone.png) | ![Phone create](tasks/task-create-phone.png) |
 
+## Attendance, audit, scholarship, AI, MFA (2026-12-15)
+
+![Attendance reconciliation](tasks/attendance-recon-desktop.png)
+
+![Comprehensive audit](tasks/audit-dashboard-desktop.png)
+
+![Finding resolution](tasks/audit-finding-desktop.png)
+
+![Manual charge with scholarship](tasks/charge-scholarship-desktop.png)
+
+![Jakera My AI Assistant](tasks/ai-assistant-desktop.png)
+
+![MFA and trusted devices](tasks/mfa-enrollment-desktop.png)
+
+| Phone recon | Phone AI | Phone MFA |
+| --- | --- | --- |
+| ![Phone recon](tasks/attendance-recon-phone.png) | ![Phone AI](tasks/ai-assistant-phone.png) | ![Phone MFA](tasks/mfa-enrollment-phone.png) |
+
 Interactive kit: [`../wireframes/index.html`](../wireframes/index.html) (open after cloning).
 
 ## Historical theme boards (not a replacement path)

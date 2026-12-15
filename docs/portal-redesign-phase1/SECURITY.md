@@ -20,9 +20,10 @@ Class 1 issues that enable unauthorized finance or children’s records **must b
 | S10 | Two unit scopes | **2** | P6 |
 | S11 | AI allowlists on every new path | **2** | P7–P8 |
 | S12–S14 | Direct URL, export, dashboard queryset | **2** | P6–P7 |
-| S15 | `charge_type_permissions` JSON unused | **3** | later |
+| S15 | `charge_type_permissions` JSON unused | **1 — unified finance release** | P2.2 before financial unify |
+| S12b | Financial report / CSV / print **site scope** | **1 — unified finance release** | P2.2 |
 | S16 | **No login rate limiting** found in portal auth | **1** (auth) | P2 |
-| S17 | Privileged MFA not present | **2** | after P3, optional P2.1 |
+| S17 | Privileged MFA not present | **1 — privileged release** | P17 (design [`MFA.md`](MFA.md)) |
 | S18 | Approval self-approval / payload swap | **2** | P8–P9 |
 | S19 | Task assignment must not grant record access; deactivated staff; append-only history | **2** | P8 |
 
@@ -32,7 +33,7 @@ Class 1 issues that enable unauthorized finance or children’s records **must b
 - Distinct parent vs internal cookies already via `portal_auth_area`; unify internal to `internal` only after P7.
 - Login: lockout after N failures per username+IP (cache-based; no paid WAF required). Do not reveal whether the username exists.
 - Password reset: existing parent timed tokens; staff reset equally time-limited, single use, no token in logs.
-- MFA: TOTP or WebAuthn for Super Administrator and financial-execute roles (**Jakera chooses method**). Email OTP is weaker; not recommended as the only factor.
+- MFA: passkeys/WebAuthn **and** TOTP **and** recovery codes ([`MFA.md`](MFA.md)). Trusted devices 30 days. No SMS purchase. Email OTP is not an enrolled method. Rollback flags must not re-open S1–S9, S15, or preview-mode bypass.
 - Production: refuse start if `PORTAL_PREVIEW_MODE` or `DEBUG` with preview bypass.
 
 ## Authorization
@@ -50,7 +51,8 @@ Class 1 issues that enable unauthorized finance or children’s records **must b
 - Payload + `snapshot_hash` immutable after approve.
 - Execute once; stale if records moved.
 - Notifications omit sensitive fields.
-- AI default-deny + prohibited categories remain. Task Center must not punch holes in AI allowlists.
+- AI default-deny + prohibited categories remain. Task Center must not punch holes in AI allowlists. Jakera’s **My AI Assistant** is 403 for everyone else, including the service account.
+- Task instructions, attachments, comments, and notifications must not leak unauthorized child, family, or financial fields (S19).
 
 ## Audit history
 
@@ -83,6 +85,11 @@ Every important boundary needs both.
 | Deactivated assignee | My Tasks 403 | admin history retained |
 | Preview mode production | process refuses | — |
 | Rate limit | 5th login failure delayed | — |
+| Charge-type POST | allowed type 200 | disallowed type 403 even if `can_add_charge` |
+| Financial CSV | site 18 rows only | other-site family absent |
+| Jakera AI dashboard | 200 for `ai_approver` | staff / `yea-ai` 403 |
+| MFA trusted device | skip MFA within 30d | shared kiosk cannot persist; revoke forces MFA |
+| Absence credit | $50 net on $70−$20 scholarship | $70 net credit forbidden |
 
 SQLite + PostgreSQL CI for each of the above in the PR that introduces the behavior.
 
@@ -92,4 +99,8 @@ SQLite + PostgreSQL CI for each of the above in the PR that introduces the behav
 2. P3: Super Administrator flag (S3).
 3. P6: effective_permissions (S5, S6, S10, S12–S14).
 4. P8–P9: task/approval integrity.
-5. MFA follow-up after Jakera picks a method.
+5. P2.2: S15 charge-type enforcement + financial report/export unit scope (**release prerequisite** for unified financial access).
+6. P17: MFA (S17) — cannot ship privileged unify without it.
+7. Compatibility/rollback flags must be tested so they **cannot** reintroduce S1–S9 or preview bypass.
+
+Passing CI is **not** a security sign-off.

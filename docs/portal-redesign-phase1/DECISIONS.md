@@ -45,21 +45,30 @@ Themes 2–5 screenshots remain as **historical review materials** under `screen
 - **Do not** automatically multiply existing stored biweekly `billing_amount` by two. Some rows already hold the full period amount.
 - Require a **read-only migration assessment** before converting existing plans.
 
-### Monthly
+### Monthly — D16b confirmed (2026-12-15)
 
-- Default posting date: **last calendar day of the month**.
-- Week ownership: the **Thursday of the program week** decides the month.
-  - Thursday in month M → week counts toward M.
-  - Thursday in month M+1 → week counts toward M+1.
-- Automatically count 4 or 5 applicable billable weeks, or fewer when the program calendar excludes weeks.
+- Default posting date: **last calendar day of the preceding month** for the **upcoming** month (Nov 30 → December).
+- This matches current `billing_month_date_for_charge` (last-day post → next calendar month). Keep that mapping.
+- Week ownership: the **Thursday of the program week** decides the month, **including December/January**. Do **not** keep a special New Year exception that contradicts Thursday ownership.
+  - Example: CC Week 17, Dec 28, 2026–Jan 1, 2027 — Thursday is Dec 31 → **December** ownership.
+- Automatically count 4 or 5 applicable **billable** weeks, or fewer when the program calendar excludes weeks.
+- **CC Week 17 (Dec 28, 2026–Jan 1, 2027) is a fully closed program week.** Preserve calendar identity and week number. **Exclude from billable weeks.** No tuition.
 - Automatically generate: CC week numbers, service periods/dates, gross tuition, scholarships/discounts, 4Cs copays, net family charges, ledger descriptions, next posting dates.
-- Administrators must not have to hand-correct monthly week counts or recurring descriptions.
-- Review December/January, leap years, February, program closures, program-specific calendars.
 
-**Unresolved (do not invent):**
+### Closed / partial weeks — D16c confirmed
 
-- Current code `billing_month_date_for_charge` maps a **last-day-of-month** post to the **following** month (Nov 30 → December). Confirm whether last-day posts should cover **that** month’s Thursday-owned weeks or the **next** month’s.
-- How partial program weeks and site closures prorate (full week, skip, or daily).
+- Fully closed program weeks are **nonbillable** (skip, keep week number).
+- Standard weekly tuition is **not** daily-prorated.
+- School-year: at least one attendance day in the eligible program week → **full** weekly amount for that plan; confirmed **zero** attendance for the whole eligible week → **no** tuition for that week (reconcile after the week completes; see D24).
+- Drop-in is pay-as-you-go, not registered weekly tuition.
+- **Summer registered-week** billing is unchanged: pay for registered weeks whether or not the child attends.
+- Private-pay absence rules **must not** be applied automatically to 4Cs without validating subsidy / copay / attendance rules for that authorization.
+
+### All tuition billed in advance
+
+- Weekly: Thursday for the **following** service week.
+- Biweekly: Thursday on the two-week cycle for the **upcoming** service periods.
+- Monthly: last calendar day of the **preceding** month for the upcoming month.
 
 ## Catch-up — D17 confirmed
 
@@ -67,8 +76,8 @@ Themes 2–5 screenshots remain as **historical review materials** under `screen
 - Create a Task Center **audit task** for those stale plans (do not auto-post).
 - Keep **manual** catch-up of up to **8 eligible periods per plan**.
 - Before posting: families/members, plans, each service period, gross, discounts, net, total ledger impact, explicit scope.
-- **Selective** catch-up: authorized administrators pick individual plans and missed periods.
-- Selection must not silently skip earlier unposted periods or allow duplicates.
+- **Chronological** catch-up: authorized administrators decide each eligible period in order: **post, waive, defer, or investigate**. Do not silently skip earlier periods or corrupt schedule advancement. Document why a period was not billed.
+- Selection must not silently skip earlier unposted periods or allow duplicates. Preserve 4Cs contract-week integrity.
 - Distinguish **posting a ledger charge** from **collecting a payment**.
 - Automatic production billing remains **disabled** (D10).
 
@@ -78,9 +87,9 @@ One internal login, one portal, shared workspaces, individual permissions, role 
 
 ## Navigation — D2 + D18
 
-Option A plus **Tasks** as a primary category:
+Option A plus **Tasks** and **My AI Assistant** (Jakera only):
 
-Home · **Tasks** · Members · Operations · Finances · Programs · Communications · Reports · Settings
+Home · **My AI Assistant** · **Tasks** · Members · Operations · Finances · Programs · Communications · Reports · Settings
 
 ## Task Center, audits, approvals — D18–D21 (new, approved to design)
 
@@ -108,16 +117,36 @@ Careers Portal, Management Portal, Training Academy.
 
 Mockups exist; implementation deferred and separately approved. Keep existing visual identity.
 
-## Remaining decisions requiring Jakera
+## School-year attendance tuition — D24 confirmed
 
-1. Last-day monthly post: cover **current** month or **next** month (code today: next month)?
-2. Partial / closed program weeks: skip, full week, or prorate?
-3. Default Front Desk: cash/check record-payment = **direct action** (recommended) or request-approval?
-4. Which action types besides Super Administrator grants are **Jakera-only** vs delegable?
-5. MFA preference for privileged accounts: TOTP authenticator, WebAuthn, or email OTP?
-6. Should the existing AI Assistant page become a **filter inside Tasks**, or remain a nested workspace under Tasks?
-7. Accept the proposed audit-routing examples as **editable starting defaults** in Settings (recommended), or leave routing empty until Jakera fills each check?
-8. Default overdue escalation: Site Director after 24 hours, Super Administrator after 72 hours?
-9. Recurring-task materialization window: next 14 days (recommended) vs another horizon?
+See [`ATTENDANCE-RECONCILIATION.md`](ATTENDANCE-RECONCILIATION.md). Advance billing, then reconcile after each **completed** program week. Before-care and after-school evaluate independently. Missing attendance ≠ proven absence.
 
-A separate agent will implement targeted financial calculation corrections on an isolated branch from `main`. This PR does not modify billing source.
+## Private AI Administrative Assistant — D25 confirmed
+
+See [`AI-ASSISTANT.md`](AI-ASSISTANT.md). Jakera’s **private** workspace, not a Tasks filter and not a staff workspace. Separate primary bubble, Jakera’s human account only. Distinct from the deterministic audit engine and the staff Task Center. Preserve PR #162 identifiers, default-deny service account, and Jakera-only approve. No paid AI API in this phase.
+
+## Multi-factor authentication — D26 confirmed to design
+
+See [`MFA.md`](MFA.md). At least two enrolled methods: passkeys/WebAuthn + authenticator TOTP + protected recovery codes. Preferred method with fallback to another enrolled method. Trusted private devices, **30-day** design recommendation. No SMS purchase. No custom cryptography.
+
+## Front Desk cash — D27 confirmed
+
+Front Desk (or limited billing) with **explicit** `billingPay` may **directly** record routine cash and check payments. Delete / reverse / refund / modify payments remains approval-controlled.
+
+## Financial approval authority — D28 confirmed
+
+Sensitive financial approvals are **Jakera-only** initially unless she **explicitly** delegates. Child-safety and legally required reporting stay **direct** (no approval delay).
+
+## Remaining decisions requiring Jakera (do not invent)
+
+1. Accept the proposed audit-routing examples as **editable starting defaults** in Settings (recommended)?
+2. Default overdue staff-task escalation: Site Director after 24 hours, Super Administrator after 72 hours?
+3. Recurring-task materialization window: next 14 days (recommended)?
+4. Holiday weeks that are **not** fully closed (some school days remain): still full weekly tuition when any attendance exists (implied by no daily prorate) — confirm for 4Cs copay as well?
+5. Drop-in **rate formula** (per day? per session?) — not specified.
+6. 4Cs: when a child has **confirmed** zero attendance for a billable contract week, does parent copay still post per the authorization, get credited, or wait for 4Cs rules? Do **not** auto-apply private absence credits.
+7. Trusted-device lifetime other than 30 days? Shared-computer definition (kiosk flag vs subnet)?
+8. Who besides Jakera must enroll MFA at launch (all Super Administrators, all `billingSensitive` execute, all staff)?
+9. Scholarship **manual charge** override: default “entered amount is gross before scholarship” vs staff must always pick?
+
+A separate agent implements targeted financial calculation corrections (PR #166 and related). This PR does not modify billing source, authentication, or production records.

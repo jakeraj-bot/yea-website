@@ -11,7 +11,7 @@ This document records approved decisions, revised decisions, and the recommended
 5. Consolidated workspaces.
 6. Compact layouts and responsive tables.
 7. Functional and security regression testing.
-8. Task Center, staff accountability, supervisory approvals, and the audit engine (2026-12-15).
+8. Task Center, staff accountability, private AI Assistant (separate), audit engine, MFA (2026-12-15).
 
 Visual theme **replacement is removed** from the roadmap. Keep the existing YEA identity. See [`DECISIONS.md`](DECISIONS.md).
 
@@ -39,6 +39,13 @@ Visual theme **replacement is removed** from the roadmap. Keep the existing YEA 
 | **D17** | Catch-up | Keep 8-day unattended skip + 8-period manual; selective periods; Task Center alerts | **Confirmed — Jakera** |
 | **D18** | Tasks nav | Primary **Tasks** category; reuse AI approval infrastructure | **Confirmed to design — Jakera** |
 | **D23** | — | Staff task management: assign to people/roles/sites, My Tasks, templates, configurable audit routing, escalations | **Supplemental design — Jakera** |
+| **D16b** | Monthly cover month unclear | Last day of **preceding** month bills **upcoming** month (matches code) | **Confirmed — Jakera** |
+| **D16c** | Partial/closed weeks | Fully closed = nonbillable; no daily prorate; school-year attendance rule | **Confirmed — Jakera** |
+| **D24** | — | Advance bill then reconcile attendance after completed weeks | **Confirmed to design — Jakera** |
+| **D25** | AI as Tasks filter? | **My AI Assistant** separate Jakera-only bubble; keep PR #162 table | **Confirmed — Jakera** |
+| **D26** | MFA method | Passkey + TOTP + recovery; trusted device 30d; no SMS buy | **Confirmed to design — Jakera** |
+| **D27** | FD cash | Direct if explicit `billingPay` | **Confirmed — Jakera** |
+| **D28** | Who approves finance | Jakera-only until explicit delegate | **Confirmed — Jakera** |
 
 ## What “unified portal” means (D1)
 
@@ -119,7 +126,7 @@ Five alternatives are **preview-only**. Structural work uses **Theme 1 — Refin
 
 ## Policy questions still needing Jakera
 
-Superseded by [`DECISIONS.md`](DECISIONS.md) remaining list (monthly last-day coverage, partial weeks, MFA method, AI page vs Tasks filter, Front Desk cash-payment default, audit-routing starting defaults, escalation windows, recurring materialization horizon).
+Superseded by [`DECISIONS.md`](DECISIONS.md) remaining list (audit-routing defaults, escalation windows, recurring horizon, 4Cs absence vs private-pay, drop-in rate, MFA who-must-enroll, scholarship override default).
 
 ## Policy questions from the previous revision (answered 2026-12-15)
 
