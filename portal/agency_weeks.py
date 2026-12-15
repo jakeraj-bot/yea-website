@@ -1440,10 +1440,19 @@ def parent_period_for_biweekly_from_date(profile, plan, start_from):
     return _period_from_remaining_weeks(weeks[:2], calendar, cadence=plan)
 
 
-def parent_period_for_biweekly_from_date_child(child, plan, start_from):
+def _week_counts_as_posted(week, exclude_week_ids=None):
+    """True when a contract week is already posted or consumed in a dry-run walk."""
+    if week.parent_posted:
+        return True
+    if exclude_week_ids and week.pk in exclude_week_ids:
+        return True
+    return False
+
+
+def parent_period_for_biweekly_from_date_child(child, plan, start_from, exclude_week_ids=None):
     """Bi-weekly copay using each week's own authorization, including transitions."""
     weeks, calendar = _parent_weeks_for_child_periods(child, start_from=start_from)
-    remaining = [week for week in weeks if not week.parent_posted]
+    remaining = [week for week in weeks if not _week_counts_as_posted(week, exclude_week_ids)]
     if not remaining:
         return None
     by_monday = {}
@@ -1483,7 +1492,7 @@ def parent_period_for_weekly_thursday_post(profile, plan, post_date):
     return None
 
 
-def parent_period_for_monthly_from_date_child(child, plan, charge_date):
+def parent_period_for_monthly_from_date_child(child, plan, charge_date, exclude_week_ids=None):
     """Monthly copay for the month this charge date is scheduled to bill.
 
     A November 30 charge bills December. Older unposted months are returned
@@ -1496,7 +1505,9 @@ def parent_period_for_monthly_from_date_child(child, plan, charge_date):
     if not intended:
         return None, older
     for period in parent_charge_periods_for_child(child, plan):
-        remaining = [week for week in period["weeks"] if not week.parent_posted]
+        remaining = [
+            week for week in period["weeks"] if not _week_counts_as_posted(week, exclude_week_ids)
+        ]
         if not remaining:
             continue
         month_date = period.get("month_date")
@@ -1514,7 +1525,7 @@ def parent_period_for_monthly_from_date_child(child, plan, charge_date):
     return intended_period, older
 
 
-def parent_period_for_weekly_thursday_post_child(child, plan, post_date):
+def parent_period_for_weekly_thursday_post_child(child, plan, post_date, exclude_week_ids=None):
     """Weekly copay for the service week Thursday covers, across authorizations.
 
     Uses only weeks whose Monday is the service week being billed so a
@@ -1526,7 +1537,7 @@ def parent_period_for_weekly_thursday_post_child(child, plan, post_date):
     remaining = []
     weeks, _calendar = _parent_weeks_for_child_periods(child)
     for week in weeks:
-        if week.parent_posted:
+        if _week_counts_as_posted(week, exclude_week_ids):
             continue
         week_monday = week.week_start - timedelta(days=week.week_start.weekday())
         if week_monday == target_monday:

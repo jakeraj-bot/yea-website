@@ -272,6 +272,11 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
     net = _net_amount(row)
     cadence = cadence_key(row.get("cadence") or row.get("plan") or "")
     status = row.get("status") or ""
+    amount_kind = row.get("amount_kind") or ""
+    if amount_kind == "gross_estimate":
+        estimate_note = "Gross copay estimate — scholarship is not applied until review and posting."
+        if estimate_note not in (row.get("reason") or ""):
+            row["reason"] = " ".join(part for part in (row.get("reason") or "", estimate_note) if part)
     row.update(
         {
             "family_slug": family_slug or row.get("family_slug") or "",
@@ -297,6 +302,12 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
                 else STATUS_LABELS.get(status, status or "—")
             ),
             "duplicate_label": "Duplicate prevented" if row.get("duplicate") else "Not a duplicate",
+            "amount_kind": amount_kind,
+            "amount_kind_label": (
+                "Gross estimate"
+                if amount_kind == "gross_estimate"
+                else ""
+            ),
             "final_amount": f"{net:.2f}",
             "program_key": program_key or infer_program_key(row.get("program") or ""),
             "program_label": row.get("program") or program_label(program_key) or "—",

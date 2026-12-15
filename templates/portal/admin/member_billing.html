@@ -165,7 +165,7 @@
                 <td class="portal-cell-amount">{% if row.original_amount %}${{ row.original_amount }}{% else %}—{% endif %}</td>
                 <td class="portal-cell-amount">{% if row.discount %}${{ row.discount }}{% else %}—{% endif %}</td>
                 <td class="portal-cell-amount">{% if row.copay %}${{ row.copay }}{% else %}—{% endif %}</td>
-                <td class="portal-cell-amount">{% if row.final_amount %}${{ row.final_amount }}{% else %}—{% endif %}</td>
+                <td class="portal-cell-amount">{% if row.final_amount %}${{ row.final_amount }}{% if row.amount_kind_label %}<p class="form-note">{{ row.amount_kind_label }}</p>{% endif %}{% else %}—{% endif %}</td>
                 <td>{{ row.duplicate_label }}</td>
                 <td>
                   <span class="portal-status {% if row.status == 'error' or row.status == 'review' %}portal-status-past-due{% elif row.status == 'zero_copay' %}portal-status-upcoming{% elif row.status == 'would_post' %}portal-status-current{% else %}portal-status-ended{% endif %}">{{ row.status_label }}</span>
