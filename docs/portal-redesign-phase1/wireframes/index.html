@@ -850,12 +850,12 @@
                     <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Audit findings</span><span class="value">3</span><span class="hint">1 confirmed · 2 investigate</span></div>
                     <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Awaiting response</span><span class="value">1</span></div>
                     <div class="stat" style="--accent:var(--yea-purple)"><span class="label">AI submissions</span><span class="value">2</span></div>
-                    <div class="stat" style="--accent:var(--yea-green)"><span class="label">Assigned ops</span><span class="value">2</span></div>
-                    <div class="stat" style="--accent:#26a69a"><span class="label">Completed 7d</span><span class="value">11</span></div>
+                    <div class="stat" style="--accent:var(--yea-green)"><span class="label">Staff tasks open</span><span class="value">14</span></div>
+                    <div class="stat" style="--accent:#c62828"><span class="label">Staff overdue</span><span class="value">3</span></div>
                   </div>
                   <div class="toolbar">
                     <input type="search" placeholder="Search tasks, families, issue keys" style="min-width:16rem">
-                    <select><option>All types</option><option>Approvals</option><option>Audit</option><option>AI</option><option>Manual</option></select>
+                    <select><option>All types</option><option>Staff tasks</option><option>Approvals</option><option>Audit</option><option>AI</option></select>
                     <select><option>All sites</option><option>School 18</option></select>
                     <select><option>Open</option><option>Stale</option><option>Executed</option></select>
                   </div>
@@ -1041,6 +1041,289 @@
                     </tbody>
                   </table>
                   <p class="muted">View does not grant request. Request does not grant approve. Self-approval blocked. All-sites on this account would still not grant Super Administrator.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-staffoverview">
+              <div class="page-head">
+                <p class="crumb">Tasks · Staff oversight · authorized sites</p>
+                <h1>Staff task overview</h1>
+                <div class="actions">
+                  <button class="btn" type="button">Export CSV</button>
+                  <button class="btn btn-primary" type="button">Create task</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="callout safe">Ordinary staff work, system audit findings, and sensitive approval requests stay in separate filters. Completing a staff task does not post a refund or plan change.</div>
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Open by employee</span><span class="value">14</span></div>
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">School 18</span><span class="value">9</span></div>
+                  <div class="stat" style="--accent:var(--yea-pink)"><span class="label">Overdue</span><span class="value">3</span></div>
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">Awaiting admin review</span><span class="value">2</span></div>
+                  <div class="stat" style="--accent:#26a69a"><span class="label">Awaiting employee</span><span class="value">4</span></div>
+                  <div class="stat" style="--accent:var(--yea-green)"><span class="label">Completed 30d</span><span class="value">41</span></div>
+                </div>
+                <div class="toolbar">
+                  <input type="search" placeholder="Search employee, site, category" style="min-width:16rem">
+                  <select><option>All employees</option><option>J. Alvarez</option><option>L. Brooks</option></select>
+                  <select><option>All sites</option><option>School 18</option><option>School 26</option></select>
+                  <select><option>All categories</option><option>Lesson plans</option><option>Attendance</option><option>Compliance</option></select>
+                </div>
+                <article class="card">
+                  <h2>Open staff tasks</h2>
+                  <table class="data">
+                    <thead><tr><th>Task</th><th>Assignee</th><th>Site</th><th>Due</th><th>Status</th><th>Kind</th></tr></thead>
+                    <tbody>
+                      <tr><td>Weekly lesson plan · CC WK 16</td><td>J. Alvarez</td><td>18</td><td>Today 4:00 PM</td><td><span class="pill pill-warn">In progress</span></td><td>Staff</td></tr>
+                      <tr><td>Missing checkout yesterday</td><td>M. Chen</td><td>18</td><td>Yesterday</td><td><span class="pill pill-alert">Overdue · Assigned</span></td><td>Audit</td></tr>
+                      <tr><td>Handbook signatures · Chen household</td><td>L. Brooks</td><td>18</td><td>Today</td><td><span class="pill pill-info">Submitted · review</span></td><td>Staff</td></tr>
+                      <tr><td>4Cs auth expiring 12/31</td><td>A. Patel</td><td>26</td><td>Fri 5:00 PM</td><td><span class="pill pill-ok">Acknowledged</span></td><td>Audit</td></tr>
+                      <tr><td>Refund $30 Rivera</td><td>Jakera (approver)</td><td>18</td><td>—</td><td><span class="pill pill-warn">Pending approval</span></td><td>Approval</td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">R. Nguyen cannot see J. Alvarez’s lesson-plan row. Assignment never expands record access.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-mytasks">
+              <div class="page-head">
+                <p class="crumb">Tasks · My Tasks · School 18</p>
+                <h1>My Tasks</h1>
+              </div>
+              <div class="content">
+                <div class="stat-row">
+                  <div class="stat" style="--accent:var(--yea-yellow)"><span class="label">New</span><span class="value">1</span></div>
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Due today</span><span class="value">2</span></div>
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Upcoming</span><span class="value">3</span></div>
+                  <div class="stat" style="--accent:#c62828"><span class="label">Overdue</span><span class="value">1</span></div>
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">Needs response</span><span class="value">1</span></div>
+                  <div class="stat" style="--accent:var(--yea-green)"><span class="label">Awaiting review</span><span class="value">1</span></div>
+                </div>
+                <article class="card">
+                  <h2>Queue</h2>
+                  <table class="data">
+                    <thead><tr><th>Task</th><th>Due</th><th>Status</th></tr></thead>
+                    <tbody>
+                      <tr><td>New · Weekly lesson plan CC WK 16</td><td>Today 4:00 PM</td><td><span class="pill pill-warn">Assigned</span></td></tr>
+                      <tr><td>Attendance review · yesterday roster</td><td>Today 10:00 AM</td><td><span class="pill pill-info">In progress</span></td></tr>
+                      <tr><td>Returned · incident follow-up note</td><td>Yesterday</td><td><span class="pill pill-alert">Returned · overdue</span></td></tr>
+                      <tr><td>Submitted · inventory count Room B</td><td>Mon</td><td><span class="pill pill-ok">Awaiting review</span></td></tr>
+                      <tr><td>My approval request · none this week</td><td>—</td><td><span class="pill">—</span></td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">Only this employee’s tasks, comments, and attachments. Linked family records appear only if already authorized.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-taskcreate">
+              <div class="page-head">
+                <p class="crumb">Tasks / Create</p>
+                <h1>Create and assign task</h1>
+                <div class="actions"><button class="btn btn-primary" type="button">Save and assign</button></div>
+              </div>
+              <div class="content">
+                <div class="callout">Assignees do not receive extra permissions. Link a family only if they already may see it, or keep facts in the instructions.</div>
+                <article class="card">
+                  <div class="form-grid">
+                    <label>Title<input value="Weekly lesson plan · CC WK 16" readonly></label>
+                    <label>Priority<select><option>High</option><option selected>Normal</option><option>Low</option></select></label>
+                    <label>Due date<input value="2026-12-18" readonly></label>
+                    <label>Due time<input value="16:00" readonly></label>
+                    <label>Assign to<select><option>Individual — J. Alvarez</option><option>Multiple people…</option><option>Role: Youth Counselor @ School 18</option><option>Site: School 18 Unit Directors</option><option>Myself</option></select></label>
+                    <label>Also assign<select><option>— none —</option><option>L. Brooks</option></select></label>
+                    <label class="span-2">Instructions<textarea rows="3" readonly>Submit this week’s lesson plan for School 18 after-care. Use the attached template. Do not include family names in the email reminder.</textarea></label>
+                    <label>Completion notes<select><option selected>Required</option><option>Optional</option></select></label>
+                    <label>Supporting evidence<select><option selected>File or checklist required</option><option>Not required</option></select></label>
+                    <label>Administrator review before close<select><option selected>Required</option><option>Employee may complete directly</option></select></label>
+                    <label>Link existing record<select><option>Programs · Lesson planner (no family)</option><option>Family — only if assignee already has view</option></select></label>
+                  </div>
+                  <h2>Checklist</h2>
+                  <ul class="checklist">
+                    <li><input type="checkbox" disabled> Goals for the week</li>
+                    <li><input type="checkbox" disabled> Materials list</li>
+                    <li><input type="checkbox" disabled> Upload PDF</li>
+                  </ul>
+                  <p class="muted">Reassign later is logged. Cancel and reopen keep history.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-tasktemplate">
+              <div class="page-head">
+                <p class="crumb">Tasks / Templates</p>
+                <h1>Recurring task templates</h1>
+                <div class="actions"><button class="btn btn-primary" type="button">Save template</button></div>
+              </div>
+              <div class="content">
+                <div class="callout safe">Later edits change future occurrences only. Past instances keep the snapshot. Duplicate occurrence keys are not created.</div>
+                <article class="card">
+                  <div class="form-grid">
+                    <label>Template name<input value="Weekly lesson plan submission" readonly></label>
+                    <label>Recurrence<select><option>One-time</option><option>Daily</option><option selected>Weekly — Thursday</option><option>Biweekly</option><option>Monthly last calendar day</option><option>Custom</option><option>Program calendar (CC week)</option></select></label>
+                    <label>Deadline<input value="Same Thursday 4:00 PM" readonly></label>
+                    <label>Assignees<select><option selected>Role: Youth Counselor at assigned site</option></select></label>
+                    <label>Completion<select><option selected>Admin review required</option><option>Employee may complete</option><option>Re-verify audit check</option></select></label>
+                    <label>Next instance<input value="CC WK 16 · already open · skip duplicate" readonly></label>
+                  </div>
+                  <p>Examples: lesson plans, attendance reviews, documentation reviews, staff compliance, inventory.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-auditrouting">
+              <div class="page-head">
+                <p class="crumb">Settings / Audit routing</p>
+                <h1>Automatic audit task routing</h1>
+              </div>
+              <div class="content">
+                <div class="callout">Examples, not hardcoded. If no eligible assignee remains, Super Administrator only. Never broadcast a finding to unauthorized staff.</div>
+                <article class="card">
+                  <table class="data">
+                    <thead><tr><th>Finding</th><th>Route (editable)</th><th>Fallback</th></tr></thead>
+                    <tbody>
+                      <tr><td>Missing attendance / checkout</td><td>Site Unit Director</td><td>Super Admin</td></tr>
+                      <tr><td>Missing lesson plans</td><td>Assigned Youth Counselor</td><td>Super Admin</td></tr>
+                      <tr><td>Incomplete applications</td><td>Front Desk at that site</td><td>Super Admin</td></tr>
+                      <tr><td>Missing enrollment documents</td><td>Site Director or Front Desk</td><td>Super Admin</td></tr>
+                      <tr><td>Staff compliance</td><td>Named compliance admin</td><td>Super Admin</td></tr>
+                      <tr><td>Missing tuition charges</td><td>Billing clerks with billing view</td><td>Super Admin</td></tr>
+                      <tr><td>Expiring 4Cs authorizations</td><td>Named 4Cs administrator</td><td>Super Admin</td></tr>
+                      <tr><td>Financial calculation discrepancy</td><td>Super Administrator</td><td>—</td></tr>
+                      <tr><td>Security findings</td><td>Super Admin or named security admin</td><td>Super Admin</td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">Same issue_key updates the open task. Recurring discrepancy after close opens a new instance linked to history.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-stafftask">
+              <div class="page-head">
+                <p class="crumb">Tasks / YEA-TSK-0204</p>
+                <h1>Weekly lesson plan · CC WK 16</h1>
+                <div class="actions">
+                  <button class="btn" type="button">Acknowledge</button>
+                  <button class="btn btn-primary" type="button">Update progress</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="callout">Kind: staff operational. Status: Assigned. Overdue flag is off until 4:00 PM. Completing this does not change attendance or billing.</div>
+                <div class="grid-2">
+                  <article class="card">
+                    <h2>Assignment</h2>
+                    <table class="data">
+                      <tbody>
+                        <tr><th>Assignees</th><td>J. Alvarez (Youth Counselor · School 18)</td></tr>
+                        <tr><th>Due</th><td>Thu Dec 18, 2026 4:00 PM</td></tr>
+                        <tr><th>Priority</th><td>Normal</td></tr>
+                        <tr><th>Review</th><td>Administrator must accept before close</td></tr>
+                        <tr><th>Linked</th><td>Lesson planner (no unauthorized family)</td></tr>
+                      </tbody>
+                    </table>
+                    <h2>Checklist</h2>
+                    <ul class="checklist">
+                      <li><input type="checkbox" disabled> Goals for the week</li>
+                      <li><input type="checkbox" disabled> Materials list</li>
+                      <li><input type="checkbox" disabled> Upload PDF</li>
+                    </ul>
+                  </article>
+                  <article class="card">
+                    <h2>Instructions</h2>
+                    <p>Submit this week’s lesson plan for School 18 after-care. Attach the PDF. Completion notes required.</p>
+                    <p class="muted">Lifecycle: Assigned → Acknowledged → In progress → Submitted → (Returned) → Completed. Cancel / reopen retain events.</p>
+                  </article>
+                </div>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-taskthread">
+              <div class="page-head">
+                <p class="crumb">Tasks / YEA-TSK-0204 / Conversation</p>
+                <h1>Task conversation</h1>
+              </div>
+              <div class="content">
+                <div class="callout">Email says only “YEA Task Center: you have an item.” No child, family, or dollar amounts in external notifications.</div>
+                <article class="card">
+                  <ul class="thread">
+                    <li><div class="who">Jakera · assigned</div><p>Please submit CC WK 16 lesson plan by 4 PM Thursday.</p></li>
+                    <li><div class="who">J. Alvarez · question</div><p>Can I use last week’s materials list if the theme is the same?</p></li>
+                    <li><div class="who">Jakera · response</div><p>Yes, note that in completion comments and attach this week’s PDF anyway.</p></li>
+                  </ul>
+                  <label class="muted">Reply<textarea rows="2" readonly>Visible to assignees and administrators on this task only.</textarea></label>
+                  <p class="muted">Youth Counselor at School 26 does not see this thread.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-tasksubmit">
+              <div class="page-head">
+                <p class="crumb">Tasks / YEA-TSK-0204 / Submit</p>
+                <h1>Submit completion</h1>
+                <div class="actions"><button class="btn btn-primary" type="button">Submit for review</button></div>
+              </div>
+              <div class="content">
+                <article class="card">
+                  <div class="form-grid">
+                    <label class="span-2">Completion notes (required)<textarea rows="3" readonly>Uploaded WK 16 plan. Reused materials list as discussed. PDF attached.</textarea></label>
+                    <label>Evidence<input value="lesson-plan-wk16.pdf (sample)" readonly></label>
+                    <label>Checklist<select><option selected>3 of 3 complete</option></select></label>
+                  </div>
+                  <p class="muted">This task requires administrator review. Routine inventory tasks can complete without this step. System audit tasks re-check the discrepancy first.</p>
+                </article>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-taskreview">
+              <div class="page-head">
+                <p class="crumb">Tasks / YEA-TSK-0204 / Review</p>
+                <h1>Administrator completion review</h1>
+                <div class="actions">
+                  <button class="btn" type="button">Return for correction</button>
+                  <button class="btn btn-primary" type="button">Accept and close</button>
+                </div>
+              </div>
+              <div class="content">
+                <div class="grid-2">
+                  <article class="card">
+                    <h2>Submission</h2>
+                    <p>J. Alvarez · notes and PDF on file. Checklist complete. No financial payload.</p>
+                    <p class="muted">Accepting close writes an append-only event. It does not execute billing or attendance services.</p>
+                  </article>
+                  <article class="card">
+                    <h2>If returned</h2>
+                    <label>Correction needed<textarea rows="3" readonly>Please add Friday early-close activity to the plan, then resubmit.</textarea></label>
+                  </article>
+                </div>
+              </div>
+            </section>
+
+            <section class="screen" id="screen-taskoverdue">
+              <div class="page-head">
+                <p class="crumb">Tasks · Oversight</p>
+                <h1>Overdue tasks and escalations</h1>
+                <div class="actions"><button class="btn" type="button">Authorized export</button></div>
+              </div>
+              <div class="content">
+                <div class="callout">Overdue is calculated from due date and time. Workflow status stays Assigned / In progress / Returned. Reminders are digested to avoid flooding.</div>
+                <div class="stat-row">
+                  <div class="stat" style="--accent:#c62828"><span class="label">Overdue now</span><span class="value">3</span></div>
+                  <div class="stat" style="--accent:var(--yea-orange)"><span class="label">Escalated to Site Director</span><span class="value">2</span></div>
+                  <div class="stat" style="--accent:var(--yea-purple)"><span class="label">Escalated to Super Admin</span><span class="value">1</span></div>
+                  <div class="stat" style="--accent:var(--yea-blue)"><span class="label">Unresolved audit findings</span><span class="value">3</span></div>
+                </div>
+                <article class="card">
+                  <table class="data">
+                    <thead><tr><th>Task</th><th>Assignee</th><th>Due</th><th>Status</th><th>Escalation</th></tr></thead>
+                    <tbody>
+                      <tr><td>Incident follow-up note</td><td>J. Alvarez</td><td>Yesterday 5 PM</td><td><span class="pill pill-alert">Returned</span></td><td>Site Director (24h rule)</td></tr>
+                      <tr><td>Missing checkout</td><td>M. Chen</td><td>Yesterday</td><td><span class="pill pill-alert">Assigned</span></td><td>Super Admin (72h)</td></tr>
+                      <tr><td>Staff compliance packet</td><td>L. Brooks</td><td>Mon 9 AM</td><td><span class="pill pill-warn">In progress</span></td><td>Reminder sent once</td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">Configurable rules. Example only. Recurring compliance % is on the same report (not shown).</p>
                 </article>
               </div>
             </section>

@@ -6,9 +6,16 @@
         { id: "dashboard", label: "Dashboard", perm: "dashboard" }
       ]},
       { id: "tasks", label: "Tasks", color: "yellow", items: [
-        { id: "tasks", label: "Task Center", perm: "tasks" },
-        { id: "taskdetail", label: "Approval request", perm: "tasks" },
-        { id: "correction", label: "Audit correction", perm: "tasks" },
+        { id: "mytasks", label: "My tasks", perm: "tasks" },
+        { id: "staffoverview", label: "Staff tasks", perm: "tasksManage" },
+        { id: "taskcreate", label: "Create & assign", perm: "tasksAssign" },
+        { id: "tasktemplate", label: "Recurring templates", perm: "tasksManage" },
+        { id: "auditrouting", label: "Audit routing", perm: "tasksManage" },
+        { id: "taskoverdue", label: "Overdue & escalation", perm: "tasksManage" },
+        { id: "stafftask", label: "Task detail", perm: "tasks" },
+        { id: "tasks", label: "Task Center", perm: "tasksManage" },
+        { id: "taskdetail", label: "Approval request", perm: "tasksManage" },
+        { id: "correction", label: "Audit correction", perm: "tasksManage" },
         { id: "catchup", label: "Selective catch-up", perm: "billingPreview" },
         { id: "ai", label: "AI submissions", perm: "ai" }
       ]},
@@ -46,6 +53,8 @@
         { id: "dashboard", label: "Home", perm: "dashboard" }
       ]},
       { id: "tasks", label: "Tasks", color: "yellow", items: [
+        { id: "mytasks", label: "My tasks", perm: "tasks" },
+        { id: "staffoverview", label: "Staff tasks", perm: "tasksManage" },
         { id: "tasks", label: "Task Center", perm: "tasks" },
         { id: "ai", label: "AI submissions", perm: "ai" }
       ]},
@@ -101,7 +110,7 @@
         { id: "reports", label: "Reports", perm: "reports" }
       ]},
       { id: "tasks", label: "Tasks", color: "yellow", items: [
-        { id: "tasks", label: "My tasks", perm: "tasks" }
+        { id: "mytasks", label: "My tasks", perm: "tasks" }
       ]},
       { id: "manage", label: "Manage", color: "brown", items: [
         { id: "settings", label: "Settings", perm: "settings" },
@@ -112,7 +121,7 @@
   };
 
   const ALL_PERMS = [
-    "dashboard", "tasks", "ai", "families", "applications", "ops", "billingView",
+    "dashboard", "tasks", "tasksAssign", "tasksManage", "ai", "families", "applications", "ops", "billingView",
     "billingPay", "billingPreview", "billingSensitive", "fourcs", "scheduleAudit",
     "programs", "comms", "reports", "settings", "accounts"
   ];
@@ -130,14 +139,14 @@
       name: "A. Patel",
       initials: "AP",
       sites: "All sites (view)",
-      perms: ["dashboard", "tasks", "families", "applications", "ops", "billingView", "fourcs", "programs", "comms", "reports"]
+      perms: ["dashboard", "tasks", "tasksAssign", "tasksManage", "families", "applications", "ops", "billingView", "fourcs", "programs", "comms", "reports"]
     },
     ud: {
       label: "Unit Director",
       name: "M. Chen",
       initials: "MC",
       sites: "School 18",
-      perms: ["dashboard", "tasks", "families", "applications", "ops", "billingView", "billingPay", "programs", "comms", "reports"]
+      perms: ["dashboard", "tasks", "tasksAssign", "tasksManage", "families", "applications", "ops", "billingView", "billingPay", "programs", "comms", "reports"]
     },
     fd: {
       label: "Front Desk",
@@ -171,7 +180,17 @@
 
   const SCREENS = [
     ["dashboard", "Dashboard (role-specific)"],
-    ["tasks", "Task Center"],
+    ["staffoverview", "Administrator staff task overview"],
+    ["mytasks", "Employee My Tasks"],
+    ["taskcreate", "Create and assign task"],
+    ["tasktemplate", "Recurring task templates"],
+    ["auditrouting", "Audit task routing"],
+    ["stafftask", "Staff task detail"],
+    ["taskthread", "Task conversation"],
+    ["tasksubmit", "Staff completion submission"],
+    ["taskreview", "Administrator completion review"],
+    ["taskoverdue", "Overdue and escalation"],
+    ["tasks", "Task Center (mixed inbox)"],
     ["taskdetail", "Approval request detail"],
     ["correction", "System correction proposal"],
     ["catchup", "Selective catch-up"],

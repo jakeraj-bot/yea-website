@@ -86,6 +86,16 @@ Home · **Tasks** · Members · Operations · Finances · Programs · Communicat
 
 See [`TASK-CENTER.md`](TASK-CENTER.md), [`AUDIT-ENGINE.md`](AUDIT-ENGINE.md), [`APPROVALS.md`](APPROVALS.md).
 
+## Staff task management — D23 supplemental (design)
+
+Task Center is for **administrators and employees**. Administrators assign operational work (including to themselves, multiple people, roles, or sites) with due dates, checklists, evidence, and optional admin-review-before-close.
+
+**Assignment never grants extra permissions.** Overdue is a flag, not a status. Recurring templates snapshot instances. Audit findings use configurable routing with Super Administrator fallback. Completing a staff task does not execute sensitive transactions.
+
+## Security — D22
+
+See [`SECURITY.md`](SECURITY.md). Class 1 before unify. Assignment ≠ access.
+
 ## Automatic billing — D10 retained
 
 `PORTAL_BILLING_SCHEDULER` stays off.
@@ -106,5 +116,8 @@ Mockups exist; implementation deferred and separately approved. Keep existing vi
 4. Which action types besides Super Administrator grants are **Jakera-only** vs delegable?
 5. MFA preference for privileged accounts: TOTP authenticator, WebAuthn, or email OTP?
 6. Should the existing AI Assistant page become a **filter inside Tasks**, or remain a nested workspace under Tasks?
+7. Accept the proposed audit-routing examples as **editable starting defaults** in Settings (recommended), or leave routing empty until Jakera fills each check?
+8. Default overdue escalation: Site Director after 24 hours, Super Administrator after 72 hours?
+9. Recurring-task materialization window: next 14 days (recommended) vs another horizon?
 
 A separate agent will implement targeted financial calculation corrections on an isolated branch from `main`. This PR does not modify billing source.

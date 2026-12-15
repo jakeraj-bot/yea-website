@@ -15,7 +15,8 @@ Automatic billing stays disabled. No production migrations from this proposal.
 | **P5** | Confirmed policy **code** behind flags: Thursday weekly default, biweekly `weekly×2` for **new** plans only, monthly last-day default + Thursday ownership; overrides table | P1, P4 assessment, **Jakera answers remaining monthly-cover question** | `billing_services.py`, `agency_weeks.py`, plan forms — **after** owner confirms last-day month coverage |
 | **P6** | Centralized `effective_permissions` + four action levels (view/request/direct); no extra grants to existing users | P3 | `staff_auth.py`, `PortalStaffAccount` flags, tests |
 | **P7** | Unified internal login/shell + Option A+Tasks chrome; URL aliases; session compatibility | P2, P6 | templates `sidebar.html`, `portal/urls.py`, `auth_views.py` |
-| **P8** | Task Center foundation: generalize `PortalAIRequest` → `PortalTask`; comments; assignment; filters; AI source preserved | P6, P7 | `models.py`, `ai_assistant.py`, `views_ai.py`, new `portal/tasks_*.py` |
+| **P8** | Task Center foundation: `PortalTask` kinds (staff, audit, approval, AI); My Tasks; assign one/many/role/site; checklists; due dates; comments; AI source preserved | P6, P7 | `models.py`, `ai_assistant.py`, `views_ai.py`, new `portal/tasks_*.py` |
+| **P8b** | Recurring templates, program-calendar occurrences, audit routing rules, escalations, oversight reports | P8 | `portal/task_templates.py`, `PortalAuditRoute`, management command (not billing scheduler) |
 | **P9** | Sensitive-action approval integration (financial/attendance/admin defaults) | P8, P6 | `views_actions.py` intercept: request vs execute |
 | **P10** | Audit engine command + daily job; duplicate `issue_key`; no billing scheduler | P8, P4 | new `portal/audit_engine.py`, management command |
 | **P11** | Allowlisted correction execution + stale recheck + idempotency | P9, P10 | `ai_assistant.py` execute path generalized |
@@ -33,7 +34,8 @@ Charge-type JSON enforcement and report unit-scope alignment stay available as e
 
 - `PortalStaffAccount.is_super_administrator` (bool, default false; backfill Jakera only).
 - Permission level JSON or columns per action (`none|view|request|direct`).
-- `PortalTask` (or extra columns on `PortalAIRequest`: source, issue_key, correction_type, conversation).
+- `PortalTask` (kind, lifecycle, due_at, completion_mode, issue_key, template/occurrence keys).
+- `PortalTaskAssignee`, `PortalTaskChecklistItem`, `PortalTaskTemplate`, `PortalAuditRoute`, `PortalTaskEscalationRule`.
 - `PortalTaskEvent` append-only (pattern from `PortalAIAuditEvent`).
 - `PortalBillingOverride` (plan, field, amount, reason, approved_by, at).
 - `PortalAuditRun` (check, started, finished, counts, error).

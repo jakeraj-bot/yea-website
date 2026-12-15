@@ -2,68 +2,168 @@
 
 Proposed primary navigation category. **Not implemented in this PR.**
 
+This document includes the original three work types **plus** supplemental staff task management (Jakera, 2026-12-15). Nothing previously approved is removed.
+
 ## Purpose
 
-Central workflow among Super Administrators, employees, and **system-generated audit findings**.
-
-Three work types:
+The Task Center serves **administrators and employees**. It is the centralized workflow for:
 
 1. **System audit tasks** — discrepancies from the audit engine ([`AUDIT-ENGINE.md`](AUDIT-ENGINE.md)).
 2. **Employee approval requests** — proposed transactions the actor cannot execute ([`APPROVALS.md`](APPROVALS.md)).
-3. **Manually assigned tasks** — operational to-dos (documents, follow-ups, training).
+3. **Staff operational tasks** — assigned work: corrections, compliance, lesson plans, documentation, inventory, follow-ups.
+4. **AI submissions** — PR #162 requests, still Jakera-only to approve.
 
-## Reuse PR #162 AI infrastructure (do not duplicate)
+Keep these kinds **visually and in filters** distinct. Completing a staff task never executes a refund, plan change, or other sensitive action by itself.
 
-Verified in `portal/models.py` / `portal/ai_assistant.py`:
+## Assignment never grants permissions
+
+Assigning a task **does not** grant the assignee view, request, or execute rights on linked records.
+
+If the assignee lacks permission for a linked family, ledger, or document:
+
+- The task still appears on My Tasks with title, instructions, due date, and checklist that do not leak unauthorized fields.
+- Linked record panels show “You do not have access to this record. Ask the assigner to share the needed facts in the instructions, or request access separately.”
+- Attachments that the assignee cannot legally see are omitted (403), not listed by filename if the name itself is sensitive.
+- The assignee cannot open the family workspace, billing, or export from the task.
+
+Deactivation: inactive staff lose My Tasks access; historical rows remain for authorized administrators. Permission changes are re-evaluated on every GET.
+
+## Reuse PR #162 (do not duplicate)
 
 | Building block | Reuse |
 |----------------|--------|
-| `PortalAIRequest` | Generalize to `PortalTask` (or wrap with `source=ai\|employee\|audit\|manual`) |
-| Statuses (draft, pending, approved, executed, failed, cancelled, stale) | Extend with information-requested, response-received, denied, approved-awaiting-execution |
-| `proposed_payload` + `original_payload` + `snapshot_hash` | Approval payload integrity |
-| `idempotency_key` unique among open rows | Duplicate request prevention |
-| `PortalAIAuditEvent` append-only | Generalize to `PortalTaskEvent` |
-| Jakera-only `can_approve_ai_requests` | Keep for **AI-sourced** tasks; other approvals use the permission matrix |
-| Default-deny AI HTTP allowlists | **Unchanged.** AI must not gain financial execute, account management, or Super Administrator |
-| Prohibited AI categories (`payment`, `refund`, `permission`, …) | Remain prohibited for the AI account even inside Tasks |
+| `PortalAIRequest` | Generalize to `PortalTask` with `kind=approval\|audit\|staff\|ai` |
+| Statuses | Keep approval statuses; **staff tasks use a parallel lifecycle** (below) |
+| Payload + snapshot_hash | Approval requests only |
+| Idempotency / `issue_key` | Audit + recurring instance keys |
+| `PortalAIAuditEvent` | `PortalTaskEvent` append-only for **all** kinds |
+| AI default-deny + prohibited categories | Unchanged. AI is **not** a staff assignee and cannot complete operational tasks for others |
 
-**Recommendation:** one task table with `source`. AI requests migrate in place (`source=ai`, `public_id` stays `YEA-AI-######`). Employee and audit tasks use `YEA-TSK-######`. Shared execute pipeline with an **allowlist of correction types**. Do not build a second approval product.
+One table, four kinds. Do not build a second product.
 
-The existing AI Assistant screen becomes a Tasks filter “Submitted by AI” (pending Jakera on D18 item 6).
+## Administrator capabilities (staff tasks)
 
-## Visibility
+Authorized administrators (Super Administrator; others only with **task.assign** / **task.manage** at their sites) may:
 
-| Actor | Sees |
-|-------|------|
-| Super Administrator | All authorized org tasks (site filter still available) |
-| Delegated approver | Approval queues they are **explicitly** granted |
-| Employee | Own submissions, assigned tasks, and those approval queues only |
-| AI account | Own AI submissions (read) + new-request form; **no** approve, **no** execute, **no** permission screens |
+- Create tasks; assign to one employee, several employees, a role at a site, a site’s Unit Directors, or themselves.
+- Reassign; set priority; due date **and time** (America/New_York).
+- Detailed instructions; checklists / subtasks; attachments; links to existing portal records (family, member, application, attendance day, plan) **without expanding the assignee’s permissions**.
+- Require completion notes; require evidence (file or structured checklist); require **administrator review before closure**.
+- Comment; return a submission for correction; monitor overdue/incomplete; cancel or reopen with audit history.
 
-School-site, family ownership, and financial view flags apply to task lists, detail, attachments, comments, notifications, CSV.
+Role/site assignment expands to **currently eligible** people at create/recurrence time. People who later join the role do not automatically inherit **past** instances. Recurring templates re-resolve assignees when generating the next instance.
 
-## Navigation (Option A + Tasks)
+## Employee My Tasks
 
-- Home
-- **Tasks** — My tasks, Pending approvals, Audit findings, Assigned, Submitted, Awaiting response, Completed, History
-- Members · Operations · Finances · Programs · Communications · Reports · Settings
+Permission `tasks.view_own`. Employees see only:
 
-Unread count on the Tasks bubble. Empty category hidden if the account has no task view permission (AI still sees its own queue).
+- Newly assigned, due today, upcoming, overdue (computed from due datetime; does **not** replace workflow status), in progress, needing a response, submitted awaiting review, returned for correction, completed (own), and **their own approval requests**.
 
-## Status model
+They may: acknowledge, update progress, ask questions, submit completion notes and evidence.
 
-Draft → Submitted → Pending approval → (Information requested ⇄ Response received) → Approved awaiting execution → Executed.
+They must not see other people’s tasks, other sites, or unauthorized attachments.
 
-Also: Denied, Cancelled, Stale (payload/record changed), Execution failed.
+## Staff task lifecycle
 
-Approved payloads are **immutable**. Material edits void approval (status Stale) and require re-review.
+Assigned → Acknowledged → In progress → (Blocked | Awaiting information) → Submitted for review → (Returned for correction ⇄ Submitted) → Completed.
 
-## Notifications
+Also: Cancelled, Reopened.
 
-Use existing portal email / in-app channels. External mail: “You have a Task Center item” + link. **No** child names, balances, or SSNs in email subject/body.
+`overdue` is a **flag** (`due_at < now` and status not in Completed/Cancelled), not a status.
 
-## Data (proposed)
+### Configurable completion
 
-`PortalTask`, `PortalTaskEvent` (append-only), `PortalTaskComment`, `PortalTaskAssignment`, `issue_key` (stable audit fingerprint), `correction_type` (allowlist or blank for investigate-only).
+| Mode | Behavior |
+|------|----------|
+| `employee_direct` | Assignee marks complete (routine: inventory check, acknowledge a memo). |
+| `admin_review` | Stays open until an authorized administrator accepts the submission. |
+| `audit_verify` | System-generated: on submit, re-run the check; if the discrepancy is gone, allow complete; if it persists, keep open and attach fresh evidence. |
 
-No paid queues. Django management command + existing cron/host schedule, independent of `PORTAL_BILLING_SCHEDULER`.
+Marking complete **never** bypasses financial / attendance / enrollment / permission approval workflows. If the work *is* a sensitive transaction, the staff task may **link** to an approval request; both rows stay independently auditable.
+
+## Recurring templates
+
+`PortalTaskTemplate`: one-time, daily, weekly, biweekly, monthly, custom RRULE-like fields, or **program-calendar** (e.g. each CC week Thursday 16:00).
+
+Configurable: assignees (people / role / site), deadline offset, checklist, completion mode, admin review.
+
+Examples: lesson-plan submission, attendance review, documentation review, staff compliance, program inventory.
+
+**Duplicate prevention:** `template_id + occurrence_key` unique (occurrence_key = calendar date or CC week number). If an open instance exists for that key, do not create another.
+
+**History:** generated instances store a snapshot of title, checklist, and instructions. Later template edits affect **future** occurrences only.
+
+Materialize the next N days (e.g. 14) via the same host cron as the auditor — not the billing scheduler. No paid queue.
+
+## Automatic audit routing (configurable, not hardcoded)
+
+`PortalAuditRoute`: `check_id` → assignee rule (user, role, site-relative role, Super Administrator).
+
+Proposed **examples** (Jakera can change in Settings):
+
+| Finding | Example route |
+|---------|----------------|
+| Missing attendance / checkout | Site Unit Director |
+| Missing lesson plans | Assigned Youth Counselor |
+| Incomplete applications | Front Desk at that site |
+| Missing enrollment documents | Site Director or Front Desk |
+| Staff compliance | Named compliance administrator |
+| Missing tuition charges | Billing clerks with `billingView` at that site |
+| Expiring 4Cs | Named 4Cs administrator |
+| Financial calculation discrepancy | Super Administrator |
+| Security findings | Super Administrator (or named security admin) |
+
+If **no eligible assignee** after applying site + permission filters → Super Administrator only. Never broadcast to unauthorized users.
+
+Same `issue_key` updates the existing open task. If the finding was completed and the discrepancy **returns**, reopen a **new** instance linked to the prior id (history retained).
+
+On `audit_verify` completion, re-run the check; if still failing, return to In progress with a system comment.
+
+## Notifications and escalations
+
+In-app + existing email. External copy: “YEA Task Center: you have an item” + link. **No** child, family, or dollar amounts in subject or body.
+
+Events: new assignment, acknowledgment, upcoming deadline (configurable, default 24h), overdue, new comment, question/response, submission, returned, completion approved, reopened.
+
+Escalation (configurable): e.g. overdue staff task → Site Director after 24h, Super Administrator after 72h. Deduplicate: one reminder per window per task per recipient. Digest option for administrators (daily).
+
+## Administrator oversight
+
+Dashboard/report (task.manage or Super Administrator), site-scoped:
+
+Open by employee, by site, by category/department; overdue; awaiting admin review; awaiting employee response; completed; history; recurring compliance (% of instances completed on time); unresolved audit findings.
+
+Filters, search, authorized CSV (same permission as on-screen). Export still omits records the exporter cannot see.
+
+## Data (proposed, later PRs)
+
+- `PortalTask` — kind, lifecycle, due_at, priority, completion_mode, issue_key, template_id, occurrence_key, linked object, require_notes, require_evidence, require_admin_review
+- `PortalTaskAssignee` — user, role snapshot, site
+- `PortalTaskChecklistItem`
+- `PortalTaskComment`, attachment (stored like existing portal files; permission-checked)
+- `PortalTaskEvent` append-only
+- `PortalTaskTemplate` + frozen snapshot JSON on each instance
+- `PortalAuditRoute`
+- `PortalTaskEscalationRule`
+
+## Security (task-specific)
+
+- Assignment ≠ authorization.
+- Site + record ACLs on every task query, comment, attachment, notification, export.
+- Self-approval of **approval-kind** tasks still forbidden.
+- Completion and transaction execution are separate audit streams.
+- AI cannot be assigned staff work, cannot see others’ tasks, cannot manage templates/routes.
+- Historical events cannot be deleted or edited (same pattern as `PortalAIAuditEvent`).
+
+## Navigation
+
+Tasks → My tasks · Create & assign · Recurring templates · Audit routing · Oversight · Pending approvals · Audit findings · AI submissions.
+
+## Permissions
+
+| Flag | Meaning |
+|------|---------|
+| `tasks.view_own` | My Tasks |
+| `tasks.assign` | Create/assign within authorized sites (does not imply record access expansion) |
+| `tasks.manage` | Oversight, templates, routing, cancel/reopen, completion review for the site |
+| `tasks.approve_transactions` | Separate — financial/ops approval queues ([`APPROVALS.md`](APPROVALS.md)) |

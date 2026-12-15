@@ -23,6 +23,16 @@ Configurable, **read-mostly** checks that open Task Center items. Independent of
 
 Schedule audit findings (D13) feed the **same** Task Center via `issue_key`; the report page remains GET-only.
 
+## Automatic assignment (configurable)
+
+Administrators configure `PortalAuditRoute` per check (person, role, site-relative role). Examples are in [`TASK-CENTER.md`](TASK-CENTER.md) — **not hardcoded**.
+
+Resolution order: matching route whose assignee still has the **minimum view permission** for that finding’s site → else Super Administrator. Never assign to someone who cannot be shown the underlying record class (e.g. do not route financial calculation findings to Youth Counselors).
+
+If the routed person lacks record-level access, they receive a task **without** the restricted fields (same rule as staff assignment). Prefer routing to someone who already has the permission.
+
+Duplicate `issue_key` updates the open task (assignee unchanged unless the route was edited and the old assignee is ineligible). Recurrence after completion opens a new instance with `supersedes_id`.
+
 ## Financial checks (proposed)
 
 | ID | Finding | Confirmed vs investigate | Suggested correction allowlist |
@@ -44,9 +54,11 @@ F-01 preview net remains a **code fix** for the separate financial agent, not a 
 
 ## Operational / security checks
 
-Missing checkout; duplicate attendance same day; enrollment vs unit mismatch; missing/expired required documents; staff compliance due.
+Missing checkout; duplicate attendance same day; enrollment vs unit mismatch; missing/expired required documents; staff compliance due; missing lesson plans; incomplete applications.
 
-Permission grant of Super Administrator or `all_units_access`; repeated 403s from one account; failed mail; failed background jobs.
+Permission grant of Super Administrator or `all_units_access`; repeated 403s from one account; failed mail; failed background jobs. Security findings route only to Super Administrator or a named security administrator.
+
+On `audit_verify` staff-task submit, the engine re-runs the originating check. If the discrepancy is gone, the task may close. If it persists, the task stays open with a system comment. This still does not post ledger, plans, or attendance.
 
 ## Duplicate prevention
 

@@ -117,7 +117,27 @@ async function main() {
     ["super", "taskdetail", "phone", "approval-request-phone.png"],
     ["super", "correction", "desktop", "audit-correction-desktop.png"],
     ["super", "catchup", "desktop", "catchup-selective-desktop.png"],
-    ["super", "approvalsconfig", "desktop", "approval-config-desktop.png"]
+    ["super", "approvalsconfig", "desktop", "approval-config-desktop.png"],
+    ["super", "staffoverview", "desktop", "staff-overview-desktop.png"],
+    ["super", "staffoverview", "phone", "staff-overview-phone.png"],
+    ["yc", "mytasks", "desktop", "my-tasks-desktop.png"],
+    ["yc", "mytasks", "phone", "my-tasks-phone.png"],
+    ["super", "taskcreate", "desktop", "task-create-desktop.png"],
+    ["super", "taskcreate", "phone", "task-create-phone.png"],
+    ["super", "tasktemplate", "desktop", "task-template-desktop.png"],
+    ["super", "tasktemplate", "phone", "task-template-phone.png"],
+    ["super", "auditrouting", "desktop", "audit-routing-desktop.png"],
+    ["super", "auditrouting", "phone", "audit-routing-phone.png"],
+    ["yc", "stafftask", "desktop", "staff-task-detail-desktop.png"],
+    ["yc", "stafftask", "phone", "staff-task-detail-phone.png"],
+    ["yc", "taskthread", "desktop", "task-conversation-desktop.png"],
+    ["yc", "taskthread", "phone", "task-conversation-phone.png"],
+    ["yc", "tasksubmit", "desktop", "task-submit-desktop.png"],
+    ["yc", "tasksubmit", "phone", "task-submit-phone.png"],
+    ["super", "taskreview", "desktop", "task-review-desktop.png"],
+    ["super", "taskreview", "phone", "task-review-phone.png"],
+    ["super", "taskoverdue", "desktop", "task-overdue-desktop.png"],
+    ["super", "taskoverdue", "phone", "task-overdue-phone.png"]
   ];
   for (const [role, screen, size, name] of taskShots) {
     await configure(page, { role, nav: "a", theme: "t1", screen, size, collapsed: false, mode: "staff" });

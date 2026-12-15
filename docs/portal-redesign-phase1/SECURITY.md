@@ -24,6 +24,7 @@ Class 1 issues that enable unauthorized finance or children’s records **must b
 | S16 | **No login rate limiting** found in portal auth | **1** (auth) | P2 |
 | S17 | Privileged MFA not present | **2** | after P3, optional P2.1 |
 | S18 | Approval self-approval / payload swap | **2** | P8–P9 |
+| S19 | Task assignment must not grant record access; deactivated staff; append-only history | **2** | P8 |
 
 ## Authentication and sessions
 
@@ -76,6 +77,10 @@ Every important boundary needs both.
 | Preview GET billing | ledger count unchanged | — |
 | Catch-up select week 2 only | rejected if week 1 unposted | — |
 | Duplicate issue_key | one open task | second run updates same row |
+| Task assigned without family view | My Tasks shows instructions only | family URL 403; attachment 403 |
+| Role-based assign | only current eligible staff | later hires do not get old instances |
+| Complete staff task | does not post refund/plan | approval-kind still required |
+| Deactivated assignee | My Tasks 403 | admin history retained |
 | Preview mode production | process refuses | — |
 | Rate limit | 5th login failure delayed | — |
 

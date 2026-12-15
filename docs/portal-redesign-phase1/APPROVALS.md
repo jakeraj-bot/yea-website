@@ -56,6 +56,8 @@ Site-assignment of **other** staff, organization/financial settings, permission 
 
 Statuses: Draft, Submitted, Pending approval, Information requested, Response received, Approved awaiting execution, Executed, Denied, Cancelled, Stale, Execution failed.
 
+**Staff operational tasks** use a different lifecycle (Assigned → … → Completed) documented in [`TASK-CENTER.md`](TASK-CENTER.md). Completing a staff task does **not** execute a refund, plan change, attendance correction, or other sensitive action. If that work is needed, it remains a separate approval-kind task.
+
 ## Pre-execution recheck
 
 Immediately before execute, re-verify: current record values vs snapshot_hash, actor still authorized to have requested, approver still authorized, site scope, financial eligibility, duplicates, payload bytes.
@@ -88,5 +90,9 @@ Skipped scheduler stale rows become audit tasks, not charges.
 | Change permissions | no | no | no | no | no | protected |
 | Grant Super Admin | no | no | no | no | no | Jakera / existing Super Admin only |
 | Approve own request | no | no | no | no | no | no (use a second Super Admin or recorded break-glass) |
+| My Tasks | own | own | own | own | own | all authorized |
+| Assign staff tasks | no | if granted | no | site | if granted | yes |
+| Complete routine staff task | own direct if mode allows | own | own | own | own | yes |
+| Approve staff-task closure | no | no | no | site if `tasks.manage` | if granted | yes |
 
 If Jakera is the only Super Administrator, her **direct** actions on financial posts are allowed; her **requests** (if she ever submits as request) still cannot be self-approved — she should use direct action instead. Break-glass dual-control for Super Administrator grants remains two-person when a second Super Administrator exists.

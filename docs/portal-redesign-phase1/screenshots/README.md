@@ -6,7 +6,7 @@
 
 ![Super Administrator Task Center](tasks/task-center-super-desktop.png)
 
-![Employee My Tasks](tasks/task-center-employee-desktop.png)
+![Employee My Tasks (limited billing)](tasks/task-center-employee-desktop.png)
 
 ![Approval request](tasks/approval-request-desktop.png)
 
@@ -19,6 +19,26 @@
 | Phone Task Center | Phone approval |
 | --- | --- |
 | ![Phone tasks](tasks/task-center-super-phone.png) | ![Phone approval](tasks/approval-request-phone.png) |
+
+## Staff task management (supplemental)
+
+| Administrator overview | Employee My Tasks |
+| --- | --- |
+| ![Staff overview](tasks/staff-overview-desktop.png) | ![My Tasks](tasks/my-tasks-desktop.png) |
+
+| Create & assign | Recurring templates | Audit routing |
+| --- | --- | --- |
+| ![Create](tasks/task-create-desktop.png) | ![Templates](tasks/task-template-desktop.png) | ![Routing](tasks/audit-routing-desktop.png) |
+
+| Task detail | Conversation | Staff submit | Admin review |
+| --- | --- | --- | --- |
+| ![Detail](tasks/staff-task-detail-desktop.png) | ![Thread](tasks/task-conversation-desktop.png) | ![Submit](tasks/task-submit-desktop.png) | ![Review](tasks/task-review-desktop.png) |
+
+![Overdue and escalation](tasks/task-overdue-desktop.png)
+
+| Phone overview | Phone My Tasks | Phone create |
+| --- | --- | --- |
+| ![Phone overview](tasks/staff-overview-phone.png) | ![Phone my tasks](tasks/my-tasks-phone.png) | ![Phone create](tasks/task-create-phone.png) |
 
 Interactive kit: [`../wireframes/index.html`](../wireframes/index.html) (open after cloning).
 

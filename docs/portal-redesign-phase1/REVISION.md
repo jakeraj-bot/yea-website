@@ -11,7 +11,7 @@ This document records approved decisions, revised decisions, and the recommended
 5. Consolidated workspaces.
 6. Compact layouts and responsive tables.
 7. Functional and security regression testing.
-8. Task Center, supervisory approvals, and the audit engine (2026-12-15).
+8. Task Center, staff accountability, supervisory approvals, and the audit engine (2026-12-15).
 
 Visual theme **replacement is removed** from the roadmap. Keep the existing YEA identity. See [`DECISIONS.md`](DECISIONS.md).
 
@@ -38,6 +38,7 @@ Visual theme **replacement is removed** from the roadmap. Keep the existing YEA 
 | **D16** | Billing cadences | Thursday weekly/biweekly; monthly last day; weekly-rate biweekly for **new** plans; no silent ×2 on legacy | **Confirmed — Jakera** |
 | **D17** | Catch-up | Keep 8-day unattended skip + 8-period manual; selective periods; Task Center alerts | **Confirmed — Jakera** |
 | **D18** | Tasks nav | Primary **Tasks** category; reuse AI approval infrastructure | **Confirmed to design — Jakera** |
+| **D23** | — | Staff task management: assign to people/roles/sites, My Tasks, templates, configurable audit routing, escalations | **Supplemental design — Jakera** |
 
 ## What “unified portal” means (D1)
 
@@ -118,7 +119,7 @@ Five alternatives are **preview-only**. Structural work uses **Theme 1 — Refin
 
 ## Policy questions still needing Jakera
 
-Superseded by [`DECISIONS.md`](DECISIONS.md) remaining list (monthly last-day coverage, partial weeks, MFA method, AI page vs Tasks filter, Front Desk cash-payment default).
+Superseded by [`DECISIONS.md`](DECISIONS.md) remaining list (monthly last-day coverage, partial weeks, MFA method, AI page vs Tasks filter, Front Desk cash-payment default, audit-routing starting defaults, escalation windows, recurring materialization horizon).
 
 ## Policy questions from the previous revision (answered 2026-12-15)
 

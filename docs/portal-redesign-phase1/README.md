@@ -11,7 +11,7 @@ A **separate agent** implements targeted financial calculation corrections from 
 ## Start here
 
 1. [`DECISIONS.md`](DECISIONS.md) — **confirmed owner policies** and remaining questions.
-2. [`TASK-CENTER.md`](TASK-CENTER.md) — Tasks nav, reuse of AI approval infrastructure.
+2. [`TASK-CENTER.md`](TASK-CENTER.md) — Tasks nav, staff assignment, My Tasks, templates, audit routing.
 3. [`APPROVALS.md`](APPROVALS.md) — four permission levels and default approval-required actions.
 4. [`AUDIT-ENGINE.md`](AUDIT-ENGINE.md) — scheduled/event audits → Task Center, no duplicates.
 5. [`SECURITY.md`](SECURITY.md) — Class 1 remediations before unify; regression matrix.

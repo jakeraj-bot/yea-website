@@ -673,9 +673,49 @@ table.data tbody tr:hover { background: var(--yea-yellow-soft); }
   white-space: normal;
 }
 .viewport[data-size="phone"] #screen-tasks table.data th:nth-child(n+4),
-.viewport[data-size="phone"] #screen-tasks table.data td:nth-child(n+4) {
+.viewport[data-size="phone"] #screen-tasks table.data td:nth-child(n+4),
+.viewport[data-size="phone"] #screen-staffoverview table.data th:nth-child(n+5),
+.viewport[data-size="phone"] #screen-staffoverview table.data td:nth-child(n+5),
+.viewport[data-size="phone"] #screen-taskoverdue table.data th:nth-child(n+5),
+.viewport[data-size="phone"] #screen-taskoverdue table.data td:nth-child(n+5),
+.viewport[data-size="phone"] #screen-auditrouting table.data th:nth-child(n+4),
+.viewport[data-size="phone"] #screen-auditrouting table.data td:nth-child(n+4) {
   display: none;
 }
+
+.checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.checklist li {
+  display: flex;
+  gap: 0.45rem;
+  align-items: flex-start;
+  font-size: 0.8125rem;
+}
+.thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+.thread li {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+  background: #fff;
+}
+.thread .who {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-heading);
+}
+.span-2 { grid-column: 1 / -1; }
+.form-grid.span-full { grid-template-columns: 1fr; }
 
 .menu-btn { display: none; }
 .viewport[data-size="phone"] .menu-btn { display: inline-flex; }
