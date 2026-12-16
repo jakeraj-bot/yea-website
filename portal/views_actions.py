@@ -90,6 +90,108 @@ def _require_delete_reason(request):
     return require_delete_reason(request)
 
 
+def _unauthenticated_portal_redirect(request):
+    from django.conf import settings
+
+    from .staff_auth import get_portal_auth
+
+    area = get_portal_auth(request)
+    if area == "admin":
+        login_url = getattr(settings, "PORTAL_ADMIN_LOGIN_URL", "/portal/admin/login/")
+    elif area == "staff":
+        login_url = getattr(settings, "PORTAL_STAFF_LOGIN_URL", "/portal/staff/login/")
+    else:
+        login_url = getattr(settings, "PORTAL_PARENT_LOGIN_URL", "/portal/login/")
+    return redirect(f"{login_url}?next={request.get_full_path()}")
+
+
+def _resolve_support_actor(request):
+    """Trusted identity for support and team messages. Never from POST."""
+    from .parent_auth import get_parent_account, portal_preview_mode
+    from .staff_auth import get_portal_auth, get_staff_account, resolve_internal_portal_area
+
+    if portal_preview_mode():
+        return None
+    area = resolve_internal_portal_area(request)
+    if area in ("admin", "staff"):
+        account = get_staff_account(request.user)
+        if not account:
+            return None
+        return {"kind": area, "staff": account, "parent": None}
+    if (
+        request.user.is_authenticated
+        and get_parent_account(request.user)
+        and get_portal_auth(request) == "parent"
+    ):
+        return {"kind": "parent", "staff": None, "parent": get_parent_account(request.user)}
+    return None
+
+
+def _support_ticket_for_actor(ticket_id, actor):
+    from .models import SupportTicket
+    from .staff_auth import staff_accessible_units
+
+    ticket = (
+        SupportTicket.objects.select_related("family", "unit")
+        .filter(ticket_id=ticket_id)
+        .first()
+    )
+    if not ticket or not actor:
+        return None
+    if actor["kind"] == "parent":
+        family = actor["parent"].family
+        if ticket.family_id == family.pk:
+            return ticket
+        if ticket.from_area == "parent" and ticket.preview_family_slug == family.slug:
+            return ticket
+        return None
+    if actor["kind"] == "admin":
+        return ticket
+    units = staff_accessible_units(actor["staff"].user)
+    if units.filter(pk=ticket.unit_id).exists():
+        return ticket
+    return None
+
+
+def _team_thread_for_actor(thread_id, actor):
+    from .models import MessageThread
+    from .staff_auth import staff_accessible_units
+
+    thread = MessageThread.objects.select_related("unit").filter(legacy_id=thread_id).first()
+    if not thread or not actor or actor["kind"] == "parent":
+        return None
+    if actor["kind"] == "admin":
+        return thread
+    units = staff_accessible_units(actor["staff"].user)
+    if units.filter(pk=thread.unit_id).exists():
+        return thread
+    return None
+
+
+def _require_4cs_write(request):
+    """Login, billing visibility, and session area for 4Cs record writes."""
+    from django.conf import settings
+
+    from .parent_auth import portal_preview_mode
+    from .staff_auth import (
+        is_admin_portal_authenticated,
+        resolve_internal_portal_area,
+        staff_billing_forbidden,
+    )
+
+    if portal_preview_mode():
+        return "admin" if is_admin_portal_authenticated(request) else "staff", None
+    area = resolve_internal_portal_area(request)
+    if not area:
+        login_url = getattr(settings, "PORTAL_STAFF_LOGIN_URL", "/portal/staff/login/")
+        return None, redirect(f"{login_url}?next={request.get_full_path()}")
+    if area != "admin":
+        blocked = staff_billing_forbidden(request, portal_area=area)
+        if blocked:
+            return None, blocked
+    return area, None
+
+
 def _membership_charge_from_request(request):
     from enrollment.application_review import parse_member_start_date, parse_membership_amount
 
@@ -176,99 +278,146 @@ def staff_incident_save(request):
 
 @require_POST
 def support_ticket_create(request):
+    from .staff_auth import resolve_staff_unit, staff_actor_label
+
+    actor = _resolve_support_actor(request)
+    if not actor:
+        return _unauthenticated_portal_redirect(request)
     if not _needs_live(request):
         return redirect("portal_home")
-    area = request.POST.get("from_area", "staff")
-    preview_key = request.POST.get("preview_key", "private-pay")
-    preview_family = PREVIEW_FAMILY_SLUG.get(preview_key, preview_key)
+    area = actor["kind"]
+    family = None
+    preview_family = ""
+    unit = None
     if area == "parent":
-        from .parent_auth import get_parent_account
-
-        account = get_parent_account(request.user)
-        if account:
-            preview_family = account.family.slug
-    from_name = request.POST.get("from_name") or ("Staff user" if area == "staff" else "Parent user")
+        family = actor["parent"].family
+        preview_family = family.slug
+        unit = family.unit
+        from_name = actor["parent"].user.get_full_name() or family.primary_contact or "Parent"
+        role = "Parent"
+        from_detail = family.name
+    else:
+        unit = resolve_staff_unit(request)
+        from_name, role = staff_actor_label(actor["staff"], area)
+        from_detail = actor["staff"].role or ""
     try:
         create_support_ticket_live(
             area,
-            preview_family if area == "parent" else "",
+            preview_family,
             {
                 "subject": request.POST.get("subject"),
                 "body": request.POST.get("body"),
                 "category": request.POST.get("category", "other"),
                 "from_name": from_name,
-                "from_detail": request.POST.get("from_detail", ""),
-                "role": "Parent" if area == "parent" else "Staff",
+                "from_detail": from_detail,
+                "role": role,
             },
             files=request.FILES.getlist("attachments"),
+            unit=unit,
+            family=family,
         )
         messages.success(request, "Support ticket submitted.")
     except Exception as exc:
         messages.error(request, str(exc))
     if area == "parent":
         return redirect(reverse("portal_parent_page", kwargs={"page": "support"}))
+    if area == "admin":
+        return redirect("portal_admin_page", page="support")
     return redirect("portal_staff_page", page="support")
 
 
 @require_POST
 def support_ticket_reply(request):
+    from .staff_auth import staff_actor_label
+
+    actor = _resolve_support_actor(request)
+    if not actor:
+        return _unauthenticated_portal_redirect(request)
+    ticket_id = request.POST.get("ticket_id")
     if not _needs_live(request):
         return redirect("portal_home")
-    ticket_id = request.POST.get("ticket_id")
-    area = request.POST.get("from_area", "admin")
-    preview_key = request.POST.get("preview_key", "private-pay")
-    is_admin = area == "admin"
+    ticket = _support_ticket_for_actor(ticket_id, actor)
+    if not ticket:
+        messages.error(request, "Support ticket not found.")
+        if actor["kind"] == "parent":
+            return redirect(reverse("portal_parent_page", kwargs={"page": "support"}))
+        if actor["kind"] == "admin":
+            return redirect("portal_admin_page", page="support")
+        return redirect("portal_staff_page", page="support")
+    is_admin = actor["kind"] == "admin"
+    if actor["kind"] == "parent":
+        author = actor["parent"].user.get_full_name() or actor["parent"].family.primary_contact or "Parent"
+        role = "Parent"
+    else:
+        author, role = staff_actor_label(actor["staff"], actor["kind"])
     try:
         reply_support_ticket_live(
-            ticket_id,
+            ticket.ticket_id,
             request.POST.get("body", ""),
             is_admin=is_admin,
-            author=request.POST.get("author") or ("YEA Support" if is_admin else "Portal user"),
-            role="Admin" if is_admin else request.POST.get("role", "Staff"),
+            author=author,
+            role=role,
             files=request.FILES.getlist("attachments"),
         )
         messages.success(request, "Reply sent.")
     except Exception as exc:
         messages.error(request, str(exc))
-    if area == "parent":
+    if actor["kind"] == "parent":
         url = reverse("portal_parent_page", kwargs={"page": "support"})
         if ticket_id:
             url = f"{url}?ticket={ticket_id}"
         return redirect(url)
-    if area == "admin":
+    if actor["kind"] == "admin":
         return redirect(f"{reverse('portal_admin_page', kwargs={'page': 'support'})}?ticket={ticket_id}")
     return redirect(f"{reverse('portal_staff_page', kwargs={'page': 'support'})}?ticket={ticket_id}")
 
 
 @require_POST
 def team_message_send(request):
+    from .staff_auth import resolve_staff_unit, staff_actor_label
+
+    actor = _resolve_support_actor(request)
+    if not actor:
+        return _unauthenticated_portal_redirect(request)
+    if actor["kind"] == "parent":
+        from django.http import HttpResponseForbidden
+
+        return HttpResponseForbidden("Team messages are for staff and administrators.")
     if not _needs_live(request):
         return redirect("portal_home")
-    area = request.POST.get("portal_area", "staff")
+    area = actor["kind"]
     thread_id = request.POST.get("thread_id")
     body = request.POST.get("body", "")
+    author, role = staff_actor_label(actor["staff"], area)
     try:
         if thread_id:
-            send_team_message_live(
-                thread_id,
-                body,
-                is_admin=(area == "admin"),
-                author="Admin" if area == "admin" else "Staff",
-                role="Admin" if area == "admin" else "Unit staff",
-            )
+            thread = _team_thread_for_actor(thread_id, actor)
+            if not thread:
+                messages.error(request, "Message thread not found.")
+            else:
+                send_team_message_live(
+                    thread.legacy_id,
+                    body,
+                    is_admin=(area == "admin"),
+                    author=author,
+                    role=role,
+                )
+                messages.success(request, "Message sent.")
         else:
+            unit = resolve_staff_unit(request)
             create_message_thread_live(
                 {
                     "subject": request.POST.get("subject"),
                     "body": body,
                     "category": request.POST.get("category", "general"),
                     "priority": request.POST.get("priority", "normal"),
-                    "author": "Admin" if area == "admin" else "Staff",
-                    "role": "Admin" if area == "admin" else "Unit staff",
+                    "author": author,
+                    "role": role,
                 },
                 is_admin=(area == "admin"),
+                unit=unit,
             )
-        messages.success(request, "Message sent.")
+            messages.success(request, "Message sent.")
     except Exception as exc:
         messages.error(request, str(exc))
     if area == "admin":
@@ -1200,7 +1349,12 @@ def admin_program_month_save(request):
 def account_balance_mark_paid(request):
     from .admin_reports import set_account_balance_paid
     from .models import PortalChild
-    from .staff_auth import is_admin_portal_authenticated, staff_billing_forbidden
+    from .staff_auth import (
+        child_in_staff_balance_scope,
+        get_staff_account,
+        is_admin_portal_authenticated,
+        staff_billing_forbidden,
+    )
 
     if not is_admin_portal_authenticated(request):
         blocked = staff_billing_forbidden(request)
@@ -1212,10 +1366,15 @@ def account_balance_mark_paid(request):
     if not _needs_live(request):
         return redirect(next_url)
     child_id = str(request.POST.get("child_id") or "").strip()
-    child = PortalChild.objects.select_related("family").filter(pk=child_id).first()
+    child = PortalChild.objects.select_related("family", "unit").filter(pk=child_id).first()
     if not child:
         messages.error(request, "Could not find that child on Account Balance.")
         return redirect(next_url)
+    if not is_admin_portal_authenticated(request):
+        account = get_staff_account(request.user)
+        if not child_in_staff_balance_scope(account, child):
+            messages.error(request, "Could not find that child on Account Balance.")
+            return redirect(next_url)
     is_paid = str(request.POST.get("is_paid") or "").strip() in ("1", "on", "true", "yes")
     who = ""
     user = getattr(request, "user", None)
@@ -1587,9 +1746,12 @@ def staff_application_review(request, app_slug):
     action = request.POST.get("action", "")
     program_location = request.POST.get("program_location", "").strip()
     try:
-        if action == "approve":
-            from .staff_auth import can_approve_enrollment_application, get_staff_account
+        from .staff_auth import can_approve_enrollment_application, get_staff_account, staff_can_access_application
 
+        if not staff_can_access_application(request.user, app):
+            messages.error(request, "You don't have access to this application.")
+            return redirect("portal_staff_page", page="applications")
+        if action == "approve":
             if not can_approve_enrollment_application(get_staff_account(request.user), app, "staff"):
                 messages.error(request, "You don't have permission to approve this application.")
                 return redirect(redirect_url)
@@ -1603,6 +1765,12 @@ def staff_application_review(request, app_slug):
             )
             messages.success(request, f"Approved — {app.student_first_name} {app.student_last_name} is on the roster.")
         elif action == "waitlist":
+            from .staff_auth import application_permissions_for_staff, get_staff_account
+
+            perms = application_permissions_for_staff(get_staff_account(request.user), "staff")
+            if not (perms.get("can_approve_applications") or perms.get("can_approve_waitlist")):
+                messages.error(request, "You don't have permission to place this application on the waitlist.")
+                return redirect(redirect_url)
             place_on_waitlist(app)
             messages.success(
                 request,
@@ -1744,30 +1912,29 @@ def staff_billing_action(request, family_slug):
     from .staff_auth import (
         billing_permissions_for_staff,
         get_staff_account,
-        is_admin_portal_authenticated,
-        is_staff_portal_authenticated,
+        resolve_internal_portal_area,
         resolve_staff_unit,
+        staff_billing_forbidden,
     )
     from .parent_auth import portal_preview_mode
 
-    area = request.POST.get("portal_area", "staff")
-    if not portal_preview_mode():
-        if area != "admin":
-            from .staff_auth import staff_billing_forbidden
-
-            blocked = staff_billing_forbidden(request)
-            if blocked:
-                return blocked
-        if area == "admin" and not is_admin_portal_authenticated(request):
+    if portal_preview_mode():
+        area = request.POST.get("portal_area", "staff")
+    else:
+        area = resolve_internal_portal_area(request)
+        if not area:
             from django.conf import settings
 
-            login_url = getattr(settings, "PORTAL_ADMIN_LOGIN_URL", "/portal/admin/login/")
-            return redirect(f"{login_url}?next={request.get_full_path()}")
-        if area != "admin" and not is_staff_portal_authenticated(request):
-            from django.conf import settings
+            from .staff_auth import get_portal_auth
 
             login_url = getattr(settings, "PORTAL_STAFF_LOGIN_URL", "/portal/staff/login/")
+            if get_portal_auth(request) == "admin":
+                login_url = getattr(settings, "PORTAL_ADMIN_LOGIN_URL", "/portal/admin/login/")
             return redirect(f"{login_url}?next={request.get_full_path()}")
+        if area != "admin":
+            blocked = staff_billing_forbidden(request, portal_area=area)
+            if blocked:
+                return blocked
 
     if area == "admin":
         redirect_url = reverse("portal_admin_family_billing", kwargs={"family_slug": family_slug})
@@ -2086,6 +2253,8 @@ def staff_billing_action(request, family_slug):
                 details=request.POST.get("check_number", ""),
             )
         elif action == "update_4cs_plan":
+            if not permissions.get("can_edit_family_plans"):
+                raise ValueError("Your role cannot edit family billing plans.")
             from .agency_weeks import apply_week_includes_from_form
             from .billing_services import agency_profile_for
 
@@ -2132,6 +2301,8 @@ def staff_billing_action(request, family_slug):
                 details=request.POST.get("child_name", ""),
             )
         elif action == "update_plan":
+            if not permissions.get("can_edit_family_plans"):
+                raise ValueError("Your role cannot edit family billing plans.")
             _child, posted = update_child_billing_plan(
                 family,
                 request.POST.get("child_name", "").strip(),
@@ -2167,6 +2338,8 @@ def staff_billing_action(request, family_slug):
                 details=request.POST.get("child_name", ""),
             )
         elif action == "delete_plan":
+            if not permissions.get("can_edit_family_plans"):
+                raise ValueError("Your role cannot edit family billing plans.")
             delete_child_billing_plan(
                 family,
                 request.POST.get("child_name", "").strip(),
@@ -3069,32 +3242,24 @@ def staff_agency_action(request):
 def agency_week_received(request):
     from .agency_weeks import mark_agency_week_received, refresh_agency_expected_balance
     from .models import PortalAgencyContractWeek
-    from .parent_auth import portal_preview_mode
-    from .staff_auth import is_admin_portal_authenticated, is_staff_portal_authenticated
+    from .staff_auth import staff_can_access_agency_profile
 
-    area = request.POST.get("portal_area", "staff")
+    area, denied = _require_4cs_write(request)
     fallback = reverse("portal_staff_page", kwargs={"page": "agency"})
+    if (area or request.POST.get("portal_area")) == "admin":
+        fallback = reverse("portal_admin_page", kwargs={"page": "agencies"})
+    if denied:
+        return denied
     if area == "admin":
         fallback = reverse("portal_admin_page", kwargs={"page": "agencies"})
-    if not portal_preview_mode():
-        if area == "admin" and not is_admin_portal_authenticated(request):
-            from django.conf import settings
-
-            login_url = getattr(settings, "PORTAL_ADMIN_LOGIN_URL", "/portal/admin/login/")
-            return redirect(f"{login_url}?next={request.get_full_path()}")
-        if area != "admin" and not is_staff_portal_authenticated(request):
-            from django.conf import settings
-
-            login_url = getattr(settings, "PORTAL_STAFF_LOGIN_URL", "/portal/staff/login/")
-            return redirect(f"{login_url}?next={request.get_full_path()}")
     if not _needs_live(request):
         return redirect(_portal_next_url(request, fallback))
     week = (
-        PortalAgencyContractWeek.objects.select_related("profile", "profile__family", "profile__child")
+        PortalAgencyContractWeek.objects.select_related("profile", "profile__family", "profile__child", "profile__unit")
         .filter(pk=request.POST.get("week_id"))
         .first()
     )
-    if not week:
+    if not week or not staff_can_access_agency_profile(request, week.profile, area):
         messages.error(request, "Agency week not found.")
         return redirect(_portal_next_url(request, fallback))
     received = request.POST.get("received") in ("1", "on", "true", "yes")
@@ -3113,28 +3278,20 @@ def agency_week_received(request):
 @require_POST
 def agency_contract_dates(request):
     from .agency_services import update_agency_contract_dates
-    from .parent_auth import portal_preview_mode
-    from .staff_auth import is_admin_portal_authenticated, is_staff_portal_authenticated
+    from .staff_auth import staff_can_access_agency_profile
 
-    area = request.POST.get("portal_area", "staff")
+    area, denied = _require_4cs_write(request)
     fallback = reverse("portal_staff_page", kwargs={"page": "agency"})
+    if (area or request.POST.get("portal_area")) == "admin":
+        fallback = reverse("portal_admin_page", kwargs={"page": "agencies"})
+    if denied:
+        return denied
     if area == "admin":
         fallback = reverse("portal_admin_page", kwargs={"page": "agencies"})
-    if not portal_preview_mode():
-        if area == "admin" and not is_admin_portal_authenticated(request):
-            from django.conf import settings
-
-            login_url = getattr(settings, "PORTAL_ADMIN_LOGIN_URL", "/portal/admin/login/")
-            return redirect(f"{login_url}?next={request.get_full_path()}")
-        if area != "admin" and not is_staff_portal_authenticated(request):
-            from django.conf import settings
-
-            login_url = getattr(settings, "PORTAL_STAFF_LOGIN_URL", "/portal/staff/login/")
-            return redirect(f"{login_url}?next={request.get_full_path()}")
     if not _needs_live(request):
         return redirect(_portal_next_url(request, fallback))
     profile = _posted_agency_profile(request, area)
-    if not profile:
+    if not profile or not staff_can_access_agency_profile(request, profile, area):
         messages.error(request, "4Cs contract not found.")
         return redirect(_portal_next_url(request, fallback))
     try:
@@ -3165,28 +3322,20 @@ def agency_contract_dates(request):
 @require_POST
 def agency_contract_delete(request):
     from .agency_services import delete_agency_profile
-    from .parent_auth import portal_preview_mode
-    from .staff_auth import is_admin_portal_authenticated, is_staff_portal_authenticated
+    from .staff_auth import staff_can_access_agency_profile
 
-    area = request.POST.get("portal_area", "staff")
+    area, denied = _require_4cs_write(request)
     fallback = reverse("portal_staff_page", kwargs={"page": "agency"})
+    if (area or request.POST.get("portal_area")) == "admin":
+        fallback = reverse("portal_admin_page", kwargs={"page": "agencies"})
+    if denied:
+        return denied
     if area == "admin":
         fallback = reverse("portal_admin_page", kwargs={"page": "agencies"})
-    if not portal_preview_mode():
-        if area == "admin" and not is_admin_portal_authenticated(request):
-            from django.conf import settings
-
-            login_url = getattr(settings, "PORTAL_ADMIN_LOGIN_URL", "/portal/admin/login/")
-            return redirect(f"{login_url}?next={request.get_full_path()}")
-        if area != "admin" and not is_staff_portal_authenticated(request):
-            from django.conf import settings
-
-            login_url = getattr(settings, "PORTAL_STAFF_LOGIN_URL", "/portal/staff/login/")
-            return redirect(f"{login_url}?next={request.get_full_path()}")
     if not _needs_live(request):
         return redirect(_portal_next_url(request, fallback))
     profile = _posted_agency_profile(request, area)
-    if not profile:
+    if not profile or not staff_can_access_agency_profile(request, profile, area):
         messages.error(request, "4Cs contract not found.")
         return redirect(_portal_next_url(request, fallback))
     family, _child, label = delete_agency_profile(profile)

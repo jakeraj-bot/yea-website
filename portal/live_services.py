@@ -214,12 +214,11 @@ def count_support_unread_live(for_admin=False):
     return sum(getattr(t, key) for t in SupportTicket.objects.filter(unit=unit))
 
 
-def create_support_ticket_live(from_area, preview_family, data, files=None):
-    unit = get_unit()
+def create_support_ticket_live(from_area, preview_family, data, files=None, unit=None, family=None):
+    unit = unit or get_unit()
     if not unit:
         raise ValueError("Unit not configured.")
-    family = None
-    if preview_family:
+    if family is None and preview_family:
         family = PortalFamily.objects.filter(unit=unit, slug=preview_family).first()
     next_num = SupportTicket.objects.count() + 1001
     ticket = SupportTicket.objects.create(
@@ -380,8 +379,8 @@ def notify_urgent_team_message(thread, body, author, is_admin=False):
     )
 
 
-def create_message_thread_live(data, is_admin=True):
-    unit = get_unit()
+def create_message_thread_live(data, is_admin=True, unit=None):
+    unit = unit or get_unit()
     if not unit:
         raise ValueError("Unit not configured.")
     base_slug = data["subject"].lower().replace(" ", "-")[:40]

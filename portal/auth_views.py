@@ -7,7 +7,14 @@ from django.urls import reverse
 from django.utils.text import slugify
 from django.views.decorators.http import require_GET, require_http_methods
 
-from core.spam_protection import is_honeypot_triggered, is_rate_limited, record_attempt
+from core.spam_protection import (
+    clear_failed_logins,
+    is_honeypot_triggered,
+    is_rate_limited,
+    login_is_locked,
+    record_attempt,
+    record_failed_login,
+)
 from enrollment.portal_integration import (
     family_display_label,
     find_existing_family_for_parent,
@@ -20,22 +27,28 @@ from .parent_auth import get_parent_account, portal_preview_mode
 from .usernames import portal_username
 
 LOGIN_LOCK_MESSAGE = "Too many sign-in attempts. Please wait a few minutes and try again."
+LOGIN_INVALID_MESSAGE = "Invalid username or password."
 
 
-def _login_limit():
-    return getattr(settings, "PORTAL_LOGIN_RATE_LIMIT", 8)
+def _posted_username(request, portal_type):
+    from .usernames import resolve_auth_username
 
-
-def _login_window():
-    return getattr(settings, "PORTAL_LOGIN_RATE_WINDOW_SECONDS", 900)
+    raw = (request.POST.get("username") or "").strip()
+    if not raw:
+        return ""
+    return resolve_auth_username(portal_type, raw)
 
 
 def _login_is_locked(request, portal_type):
-    return is_rate_limited(request, f"portal-login:{portal_type}", _login_limit(), _login_window())
+    return login_is_locked(request, portal_type, _posted_username(request, portal_type))
 
 
 def _record_failed_login(request, portal_type):
-    record_attempt(request, f"portal-login:{portal_type}", _login_window())
+    record_failed_login(request, portal_type, _posted_username(request, portal_type))
+
+
+def _clear_failed_login(request, portal_type):
+    clear_failed_logins(request, portal_type, _posted_username(request, portal_type))
 
 
 @require_http_methods(["GET", "POST"])
@@ -59,13 +72,10 @@ def parent_login(request):
             account = get_parent_account(user)
             if not account:
                 _record_failed_login(request, "parent")
-                messages.error(
-                    request,
-                    "That login exists but is not linked to a parent portal family yet. "
-                    "Submit an enrollment application or contact YEA staff.",
-                )
+                messages.error(request, LOGIN_INVALID_MESSAGE)
             else:
                 login(request, user)
+                _clear_failed_login(request, "parent")
                 from .staff_auth import set_portal_auth
 
                 set_portal_auth(request, "parent")
@@ -235,12 +245,10 @@ def staff_login(request):
             account = get_staff_account(user)
             if not account:
                 _record_failed_login(request, "staff")
-                messages.error(
-                    request,
-                    "That login is not linked to a staff portal account. Contact your portal admin.",
-                )
+                messages.error(request, LOGIN_INVALID_MESSAGE)
             else:
                 login(request, user)
+                _clear_failed_login(request, "staff")
                 set_portal_auth(request, "staff")
                 from .activity_log import log_activity
 
@@ -304,15 +312,13 @@ def admin_login(request):
             if is_ai_account(get_staff_account_any(user)) and is_ai_suspended(user):
                 _record_failed_login(request, "admin")
                 log_ai_event(request, user=user, event_type="login_blocked", details="AI assistant is suspended.")
-                messages.error(request, "The AI assistant account is suspended.")
+                messages.error(request, LOGIN_INVALID_MESSAGE)
             elif not account or not (is_portal_admin(user) or is_ai_assistant_user(user)):
                 _record_failed_login(request, "admin")
-                messages.error(
-                    request,
-                    "That login is not linked to a portal admin account. Contact your organization administrator.",
-                )
+                messages.error(request, LOGIN_INVALID_MESSAGE)
             else:
                 login(request, user)
+                _clear_failed_login(request, "admin")
                 set_portal_auth(request, "admin")
                 from .activity_log import log_activity
 

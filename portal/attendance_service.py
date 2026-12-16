@@ -21,9 +21,9 @@ DEFAULT_UNIT_SLUG = "school-18"
 
 
 def portal_is_live():
-    from django.conf import settings
+    from .parent_auth import portal_preview_mode
 
-    return not getattr(settings, "PORTAL_PREVIEW_MODE", False)
+    return not portal_preview_mode()
 
 
 def parse_time_input(value):
