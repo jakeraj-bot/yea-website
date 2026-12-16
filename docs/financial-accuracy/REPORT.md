@@ -95,6 +95,21 @@ Correction: each review row stores `review_base_reason` (the original business /
 
 Unique-week totals stay **$238.50** review / **$40.00** eligible December net. Preview remains read-only.
 
+### Test-only — HTML proposed-amount parser (no production change)
+
+Independent review of `05265859d31e0a4cd8855c88d273d55a98550a43` confirmed F-02 / F-02B amounts and reasons across synthetic combinations. One automated-test weakness remained:
+
+`test_rendered_html_amounts_and_reasons_agree` collected every `$` from the complete HTML row and treated `amounts[-1]` as the proposed amount. On a Needs-review row the last dollar can be a stale overlap note (`amount is $0.00 because…`) rather than the Proposed cell (`$132.50`).
+
+Correction (tests only; production calculations, templates, and billing behavior were not changed):
+
+1. Proposed amount is taken from `td.portal-cell-amount` index 3 (Original / Discount / 4Cs copay / Proposed), before any `<p>` note inside that cell.
+2. Explanatory notes are parsed only from the Review / reason cell.
+3. The live HTML test asserts that the expected review rows were actually rendered (4 unfiltered, 2 before-care, 2 after-care) and inspected.
+4. Negative fixture: Proposed **$132.50** with an incorrect **$0.00** overlap explanation. Naive last-`$` scanning still yields `$0.00`; the cell parser yields `$132.50`; `review_html_amount_agrees_with_reason` is **False** and the assertion rejects the fixture.
+
+Existing F-02 and F-02B regressions are preserved.
+
 ---
 
 ## 2. Independent calculation results
@@ -398,7 +413,7 @@ Keep these **separate** from this preview-accuracy PR:
 - `portal/billing_preview.py` — child-level week sharing into future estimates; gross-estimate labels and review totals; re-allocate unique review amounts after filter/before pagination; preserve `review_base_reason`
 - `portal/billing_scheduler.py` — forwards shared preview week ids
 - `templates/portal/admin/member_billing.html` — review totals labeled as gross estimates, not amounts owed
-- `portal/tests/test_financial_accuracy.py` — independent scenarios, including overlapping monthly review
+- `portal/tests/test_financial_accuracy.py` — independent scenarios, including overlapping monthly review and Proposed-cell HTML parsing (stale `$0.00` notes are not treated as the proposed amount)
 - `portal/tests/test_recurring_billing_preview.py` — F-01 and review-total regressions
 - `.github/workflows/ci.yml` — include the new module in the PostgreSQL job
 - `docs/financial-accuracy/REPORT.md` — this document
@@ -408,8 +423,9 @@ Keep these **separate** from this preview-accuracy PR:
 ## 13. F-02 / F-02B local verification (synthetic only)
 
 - Overlapping monthly review class: 9 tests OK (includes the original $477.00 → $238.50 case).
-- F-02B stale-reason class: 7 tests OK (filter/reallocate, reversed order, repeat, partial overlap, legitimate $0 copay, pagination, rendered HTML).
-- SQLite full suite: **1201 tests, OK (2 skipped)**.
-- PostgreSQL targeted CI module list: **329 tests, OK**.
+- F-02B stale-reason class: 8 tests OK (filter/reallocate, reversed order, repeat, partial overlap, legitimate $0 copay, pagination, rendered HTML, negative $132.50 / stale $0.00 fixture).
+- SQLite `portal.tests.test_financial_accuracy` + `portal.tests.test_recurring_billing_preview`: **76 OK**.
+- SQLite full suite: **1202 tests, OK (2 skipped)**.
+- PostgreSQL targeted CI module list: **330 tests, OK**.
 - Preview GET / dry-run snapshot: ledger, plans, `parent_posted`, billing runs, and scheduler locks unchanged.
 - Posted December ledger for the dual-monthly scholarship fixture remains **$40.00**; October/November review rows are not posted.

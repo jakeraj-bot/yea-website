@@ -1684,6 +1684,8 @@ class OverlappingMonthlyReviewTests(FinancialFixtureMixin, TestCase):
 
 
 STALE_ZERO_NOTE = "amount is $0.00 because"
+# Original, Discount, 4Cs copay, Proposed — Proposed is the last monetary cell.
+_HTML_PROPOSED_AMOUNT_CELL = 3
 
 
 def _review_reason_agrees_with_amount(row):
@@ -1692,6 +1694,78 @@ def _review_reason_agrees_with_amount(row):
     if amount > 0 and STALE_ZERO_NOTE in reason:
         return False
     return True
+
+
+def _strip_html_text(text):
+    return " ".join(re.sub(r"<[^>]+>", " ", text or "").split())
+
+
+def _money_from_html(text):
+    match = re.search(r"\$(\d+\.\d{2})", text or "")
+    return Decimal(match.group(1)) if match else None
+
+
+def parse_recurring_review_html_rows(html):
+    """Parse Needs-review rows using the Proposed cell, not every $ in the row.
+
+    Explanatory notes are taken only from the Review / reason cell so a stale
+    $0.00 sentence cannot be mistaken for the proposed amount.
+    """
+    parsed = []
+    for block in re.findall(
+        r'<tr class="portal-rb-row portal-rb-row--review[^"]*">(.*?)</tr>',
+        html or "",
+        flags=re.S,
+    ):
+        amount_cells = re.findall(r'<td class="portal-cell-amount">(.*?)</td>', block, flags=re.S)
+        tds = re.findall(r"<td(?:\s[^>]*)?>(.*?)</td>", block, flags=re.S)
+        proposed_cell = amount_cells[_HTML_PROPOSED_AMOUNT_CELL] if len(amount_cells) > _HTML_PROPOSED_AMOUNT_CELL else ""
+        proposed_text = re.split(r"<p\b", proposed_cell, maxsplit=1)[0]
+        reason_td = tds[-1] if tds else ""
+        notes = re.findall(r'<p class="form-note">(.*?)</p>', reason_td, flags=re.S)
+        parsed.append(
+            {
+                "proposed": _money_from_html(proposed_text),
+                "reason": _strip_html_text(" ".join(notes)).lower(),
+                "block": block,
+            }
+        )
+    return parsed
+
+
+def review_html_amount_agrees_with_reason(row):
+    proposed = row.get("proposed")
+    reason = row.get("reason") or ""
+    if proposed is None:
+        return False
+    if proposed > 0 and STALE_ZERO_NOTE in reason:
+        return False
+    return True
+
+
+def _contradictory_positive_review_html():
+    """Positive proposed amount with a stale $0.00 overlap explanation."""
+    return """
+<tr class="portal-rb-row portal-rb-row--review portal-rb-row--due">
+  <td><span class="portal-status portal-status-past-due">Currently due</span></td>
+  <td>Dual<br><strong>Nora Dual</strong></td>
+  <td>School 18</td>
+  <td>Before care (waitlist)</td>
+  <td>4Cs copay</td>
+  <td>Monthly</td>
+  <td>2026-11-30</td>
+  <td>October</td>
+  <td class="portal-cell-amount">$132.50</td>
+  <td class="portal-cell-amount">—</td>
+  <td class="portal-cell-amount">$132.50</td>
+  <td class="portal-cell-amount">$132.50<p class="form-note">Gross copay estimate — not a confirmed amount owed</p></td>
+  <td>Not a duplicate</td>
+  <td>
+    <span class="portal-status portal-status-past-due">Needs review</span>
+    <p class="form-note">Amount is $0.00 because these contract weeks are already included in the Needs review total for another billing plan on this member.</p>
+  </td>
+</tr>
+"""
 
 
 def _sample_overlapping_review_rows(base_reason=None):
@@ -1921,6 +1995,19 @@ class StaleReviewAllocationReasonTests(FinancialFixtureMixin, TestCase):
             if row.get("status") == "review":
                 self.assertTrue(_review_reason_agrees_with_amount(row), row)
 
+    def test_html_parser_rejects_positive_proposed_amount_with_stale_zero_note(self):
+        parsed = parse_recurring_review_html_rows(_contradictory_positive_review_html())
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["proposed"], Decimal("132.50"))
+        self.assertIn(STALE_ZERO_NOTE, parsed[0]["reason"])
+        every_dollar = [Decimal(value) for value in re.findall(r"\$(\d+\.\d{2})", parsed[0]["block"])]
+        # Scanning the whole row takes the stale $0.00 note, not the Proposed cell.
+        self.assertEqual(every_dollar[-1], Decimal("0.00"))
+        self.assertNotEqual(parsed[0]["proposed"], every_dollar[-1])
+        self.assertFalse(review_html_amount_agrees_with_reason(parsed[0]))
+        with self.assertRaises(AssertionError):
+            self.assertTrue(review_html_amount_agrees_with_reason(parsed[0]), parsed[0])
+
     def test_rendered_html_amounts_and_reasons_agree(self):
         self._login_admin()
         OverlappingMonthlyReviewTests._monthly_4cs_child(self, "html-rev", "Nora Dual")
@@ -1944,19 +2031,28 @@ class StaleReviewAllocationReasonTests(FinancialFixtureMixin, TestCase):
         self.assertIn("$238.50", before_html)
         self.assertIn("$132.50", before_html)
         self.assertIn("$106.00", before_html)
-        for html in (full_html, before_html, after_html):
-            self.assertIn("not a confirmed net family obligation", html.lower())
-            for block in re.findall(
-                r'<tr class="portal-rb-row portal-rb-row--review[^"]*">(.*?)</tr>',
-                html,
-                flags=re.S,
-            ):
-                amounts = re.findall(r"\$(\d+\.\d{2})", block)
-                reason = " ".join(
-                    re.findall(r'class="form-note">(.*?)</p>', block, flags=re.S)
-                ).lower()
-                self.assertTrue(amounts, block)
-                proposed = Decimal(amounts[-1])
-                if proposed > 0:
-                    self.assertNotIn(STALE_ZERO_NOTE, reason, block)
-                    self.assertIn("not a confirmed net family obligation", reason)
+        parsed_full = parse_recurring_review_html_rows(full_html)
+        parsed_before = parse_recurring_review_html_rows(before_html)
+        parsed_after = parse_recurring_review_html_rows(after_html)
+        self.assertEqual(len(parsed_full), 4, parsed_full)
+        self.assertEqual(len(parsed_before), 2, parsed_before)
+        self.assertEqual(len(parsed_after), 2, parsed_after)
+        self.assertEqual(
+            sum((row["proposed"] or Decimal("0") for row in parsed_full), Decimal("0.00")),
+            Decimal("238.50"),
+        )
+        self.assertEqual(
+            {row["proposed"] for row in parsed_before},
+            {Decimal("132.50"), Decimal("106.00")},
+        )
+        self.assertEqual(
+            {row["proposed"] for row in parsed_after},
+            {Decimal("132.50"), Decimal("106.00")},
+        )
+        for parsed in (parsed_full, parsed_before, parsed_after):
+            self.assertTrue(parsed)
+            for row in parsed:
+                self.assertIsNotNone(row["proposed"], row)
+                self.assertTrue(review_html_amount_agrees_with_reason(row), row)
+                if row["proposed"] > 0:
+                    self.assertIn("not a confirmed net family obligation", row["reason"])
