@@ -918,10 +918,11 @@ def active_scholarship_for_plan(child, plan=None, on_date=None):
 
 
 def parent_copay_after_scholarship(scholarship, copay_amount):
-    """Return (family_pays, discount) for a 4Cs parent copay period.
+    """Return (family_pays, discount) for a copay or tuition charge.
 
     The scholarship ratio (family portion / amount before scholarship) scales
-    to this period's copay. Agency week amounts are never changed here.
+    to this period's charge. Agency week amounts are never changed here.
+    Preview and posting both use this formula so net amounts stay aligned.
     """
     copay = copay_amount or Decimal("0")
     if copay <= 0 or not scholarship or not scholarship.full_rate:
@@ -936,6 +937,19 @@ def parent_copay_after_scholarship(scholarship, copay_amount):
     if family_pays > copay:
         family_pays = copay
     return family_pays, copay - family_pays
+
+
+def _preview_scholarship_discount(child, target, charge_date, charge_amount):
+    """Discount posting would apply for this plan and charge date, or None."""
+    if not charge_amount:
+        return None
+    scholarship = active_scholarship_for_plan(child, _plan_row_of(target), charge_date)
+    if not scholarship:
+        return None
+    _family_pays, discount = parent_copay_after_scholarship(scholarship, charge_amount)
+    if discount <= 0:
+        return None
+    return discount
 
 
 def _scholarship_start_date(next_charge_date=None):
@@ -2034,11 +2048,13 @@ def _advance_4cs_schedule(target, child, today, scheduled, profile):
     )
 
 
-def _4cs_period_for_plan(child, target, scheduled):
+def _4cs_period_for_plan(child, target, scheduled, exclude_week_ids=None):
     """Parent copay period for the service week/month being billed.
 
     Monthly plans use the month the charge date is scheduled to bill
     (November 30 → December). Older unposted months are returned separately.
+    exclude_week_ids lets a read-only catch-up walk skip weeks that an
+    earlier previewed period would have marked posted.
     """
     from .agency_weeks import (
         cadence_key,
@@ -2052,15 +2068,19 @@ def _4cs_period_for_plan(child, target, scheduled):
     key = cadence_key(target.billing_plan)
     if key == "weekly":
         service_date = week_monday_covered_by_thursday(most_recent_thursday(scheduled))
-        period = parent_period_for_weekly_thursday_post_child(child, target.billing_plan, scheduled)
+        period = parent_period_for_weekly_thursday_post_child(
+            child, target.billing_plan, scheduled, exclude_week_ids=exclude_week_ids
+        )
         profile = agency_profile_covering(child, on_date=service_date)
         return period, profile, []
     if key == "biweekly":
-        period = parent_period_for_biweekly_from_date_child(child, target.billing_plan, scheduled)
+        period = parent_period_for_biweekly_from_date_child(
+            child, target.billing_plan, scheduled, exclude_week_ids=exclude_week_ids
+        )
         service_date = period["start"] if period else scheduled
         return period, agency_profile_covering(child, on_date=service_date), []
     period, older = parent_period_for_monthly_from_date_child(
-        child, target.billing_plan, scheduled
+        child, target.billing_plan, scheduled, exclude_week_ids=exclude_week_ids
     )
     service_date = period["start"] if period else scheduled
     return period, agency_profile_covering(child, on_date=service_date), older
@@ -2258,6 +2278,7 @@ class _MutableChargeTarget:
         self.program_key = getattr(target, "program_key", "") or ""
         self.billing_kind = getattr(target, "billing_kind", "") or ""
         self.sort_order = getattr(target, "sort_order", 1)
+        self._preview_posted_week_ids = set()
 
 
 def _plan_row_of(target):
@@ -2283,7 +2304,41 @@ def _uses_4cs_for(child, target):
     return plan_uses_4cs_copay(child, primary_billing_plan(child))
 
 
+def _review_weeks_payload(period):
+    """Stable contract-week ids and parent amounts for unique review totals."""
+    payload = []
+    for week in period.get("weeks") or []:
+        pk = getattr(week, "pk", None)
+        if not pk:
+            continue
+        amount = getattr(week, "parent_amount", None) or Decimal("0")
+        payload.append({"id": int(pk), "amount": f"{Decimal(amount):.2f}"})
+    return payload
+
+
+_REVIEW_RELATED_NOTE_RE = re.compile(
+    r"(?:^|\s)Related billing plan\(s\) [\d, ]+ reference the same unposted contract weeks\."
+)
+_REVIEW_FULL_OVERLAP_NOTE = (
+    "Amount is $0.00 because these contract weeks are already "
+    "included in the Needs review total for another billing plan "
+    "on this member."
+)
+_REVIEW_PARTIAL_OVERLAP_NOTE = (
+    "This row includes only the remaining unique contract weeks; "
+    "overlapping weeks are already included in the Needs review total "
+    "for another billing plan on this member."
+)
+_REVIEW_ALLOCATION_NOTES = (_REVIEW_FULL_OVERLAP_NOTE, _REVIEW_PARTIAL_OVERLAP_NOTE)
+
+
 def _older_unposted_review_row(child, target, period):
+    reason = (
+        "Older unposted 4Cs month needs administrator review and was not "
+        "substituted for this scheduled charge. Amount shown is the gross "
+        "copay estimate — not a confirmed net family obligation. "
+        "Scholarship is not applied until this period is reviewed and posted."
+    )
     return _charge_result_row(
         **_identity_kwargs(child, target),
         family=child.family.name,
@@ -2294,14 +2349,104 @@ def _older_unposted_review_row(child, target, period):
         status="review",
         amount=period.get("amount"),
         copay=period.get("amount"),
+        amount_kind="gross_estimate",
         service_period=period.get("label") or "",
         description=period.get("label") or "",
-        reason=(
-            "Older unposted 4Cs month needs administrator review and was not "
-            "substituted for this scheduled charge."
-        ),
+        review_weeks=_review_weeks_payload(period),
+        reason=reason,
+        review_base_reason=reason,
         posting_date="",
     )
+
+
+def _strip_review_allocation_notes(reason):
+    text = reason or ""
+    text = _REVIEW_RELATED_NOTE_RE.sub("", text)
+    for note in _REVIEW_ALLOCATION_NOTES:
+        text = text.replace(note, "")
+    return " ".join(text.split())
+
+
+def _review_base_reason(row):
+    stored = (row.get("review_base_reason") or "").strip()
+    if stored:
+        return _strip_review_allocation_notes(stored)
+    return _strip_review_allocation_notes(row.get("reason") or "")
+
+
+def _related_review_plan_note(related_ids):
+    others = ", ".join(str(item) for item in related_ids)
+    return (
+        f"Related billing plan(s) {others} reference the same "
+        "unposted contract weeks."
+    )
+
+
+def allocate_unique_review_amounts(rows):
+    """Count each contract-week once when summing older 4Cs review estimates.
+
+    Overlapping monthly 4Cs plans on the same child keep a detail row per
+    plan so staff can see every related billing plan. Amounts use unique
+    week ids in the current row set, not names, month labels, or cadence.
+    Allocation notes are rebuilt from review_base_reason on every call.
+    Rows without review_weeks are left unchanged.
+    """
+    counted = set()
+    week_plans = {}
+    for row in rows or []:
+        if row.get("status") != "review":
+            continue
+        plan_id = row.get("plan_id")
+        for week in row.get("review_weeks") or []:
+            week_id = week.get("id")
+            if not week_id:
+                continue
+            week_plans.setdefault(week_id, set())
+            if plan_id:
+                week_plans[week_id].add(plan_id)
+    for row in rows or []:
+        if row.get("status") != "review":
+            continue
+        weeks = row.get("review_weeks") or []
+        if not weeks:
+            continue
+        unique = Decimal("0.00")
+        related = set()
+        new_ids = []
+        overlap_ids = []
+        for week in weeks:
+            week_id = week.get("id")
+            if not week_id:
+                continue
+            related.update(week_plans.get(week_id) or [])
+            if week_id in counted:
+                overlap_ids.append(week_id)
+                continue
+            counted.add(week_id)
+            new_ids.append(week_id)
+            try:
+                unique += Decimal(str(week.get("amount") or "0"))
+            except (InvalidOperation, TypeError, ValueError):
+                continue
+        unique = unique.quantize(Decimal("0.01"))
+        row["amount"] = f"{unique:.2f}"
+        row["copay"] = f"{unique:.2f}"
+        if row.get("final_amount") not in (None, ""):
+            row["final_amount"] = f"{unique:.2f}"
+        plan_id = row.get("plan_id")
+        related_ids = [item for item in sorted(related) if item != plan_id]
+        row["related_plan_ids"] = related_ids
+        base = _review_base_reason(row)
+        row["review_base_reason"] = base
+        notes = []
+        if related_ids:
+            notes.append(_related_review_plan_note(related_ids))
+        if overlap_ids and not new_ids:
+            notes.append(_REVIEW_FULL_OVERLAP_NOTE)
+        elif overlap_ids and new_ids:
+            notes.append(_REVIEW_PARTIAL_OVERLAP_NOTE)
+        row["reason"] = " ".join(part for part in (base, *notes) if part)
+    return rows
 
 
 def _4cs_period_row(child, target, period, profile, status, posting_date):
@@ -2333,12 +2478,16 @@ def _4cs_period_row(child, target, period, profile, status, posting_date):
         return _charge_result_row(**base, status="skipped", reason=reason)
     amount = period["amount"]
     service = period.get("label") or ""
+    discount = None
+    if status in {"would_post", "posted", "zero_copay"} and amount:
+        discount = _preview_scholarship_discount(child, target, posting_date, amount)
     if status == "zero_copay" or (status in {"would_post", "posted"} and amount == 0):
         return _charge_result_row(
             **base,
             status="zero_copay",
             amount=amount,
             copay=amount,
+            discount=discount,
             description=service,
             service_period=service,
             reason="Zero copay period — no family charge.",
@@ -2357,6 +2506,7 @@ def _4cs_period_row(child, target, period, profile, status, posting_date):
         status=status,
         amount=amount,
         copay=amount,
+        discount=discount,
         description=service,
         service_period=service,
     )
@@ -2380,9 +2530,19 @@ def _advance_regular_preview(state, preview, posting_date):
     )
 
 
-def _walk_due_periods(child, target, today, max_periods, persist=False):
-    """Preview or post every period this source/mode is allowed to process."""
+def _walk_due_periods(
+    child, target, today, max_periods, persist=False, shared_preview_week_ids=None
+):
+    """Preview or post every period this source/mode is allowed to process.
+
+    shared_preview_week_ids is a mutable set of contract-week ids already
+    consumed by an earlier dry-run target on the same child. Posting marks
+    parent_posted on those weeks globally, so preview must share the set
+    across primary and additional 4Cs plans. The set is never written.
+    """
     state = target if persist else _MutableChargeTarget(target)
+    if not persist and shared_preview_week_ids is not None:
+        state._preview_posted_week_ids = shared_preview_week_ids
     plan_arg = _plan_row_of(target)
     uses_4cs = _uses_4cs_for(child, target)
     items = []
@@ -2405,7 +2565,10 @@ def _walk_due_periods(child, target, today, max_periods, persist=False):
     while state.next_charge_date and state.next_charge_date <= today and periods < max_periods:
         posting_date = state.next_charge_date
         if uses_4cs:
-            period, profile, older = _4cs_period_for_plan(child, state, posting_date)
+            exclude_ids = None if persist else getattr(state, "_preview_posted_week_ids", None)
+            period, profile, older = _4cs_period_for_plan(
+                child, state, posting_date, exclude_week_ids=exclude_ids
+            )
             if not older_emitted:
                 for old in older:
                     items.append(_older_unposted_review_row(child, state, old))
@@ -2425,10 +2588,12 @@ def _walk_due_periods(child, target, today, max_periods, persist=False):
                     status = "zero_copay"
                     state.last_auto_charge_date = posting_date
                     _advance_4cs_schedule(state, child, today, posting_date, profile)
+                    _consume_preview_contract_weeks(state, period)
                 else:
                     status = "would_post"
                     state.last_auto_charge_date = posting_date
                     _advance_4cs_schedule(state, child, today, posting_date, profile)
+                    _consume_preview_contract_weeks(state, period)
             items.append(
                 _4cs_period_row(child, state, period, profile, status, posting_date)
             )
@@ -2516,6 +2681,28 @@ def attach_charge_identity(item, child, target=None):
     return item
 
 
+def _add_preview_week_ids(consumed, period):
+    """Record contract-week ids a dry-run would mark posted, without writing."""
+    if consumed is None or not period:
+        return
+    for week in period.get("weeks") or []:
+        pk = getattr(week, "pk", None)
+        if pk:
+            consumed.add(pk)
+
+
+def _consume_preview_contract_weeks(state, period):
+    """Record weeks a dry-run period would mark posted, without writing."""
+    _add_preview_week_ids(getattr(state, "_preview_posted_week_ids", None), period)
+
+
+def _preview_week_ids_for_child(consumed_by_child, child):
+    """Shared in-memory posted-week set for every 4Cs target on this child."""
+    if consumed_by_child is None or child is None or not getattr(child, "pk", None):
+        return None
+    return consumed_by_child.setdefault(child.pk, set())
+
+
 def _charge_result_row(**kwargs):
     amount = kwargs.get("amount")
     discount = kwargs.get("discount")
@@ -2534,9 +2721,15 @@ def _charge_result_row(**kwargs):
         "amount": f"{amount:.2f}" if amount not in (None, "") else "",
         "discount": f"{discount:.2f}" if discount not in (None, "") else "",
         "copay": f"{copay:.2f}" if copay not in (None, "") else "",
+        "amount_kind": kwargs.get("amount_kind") or "",
         "duplicate": bool(kwargs.get("duplicate")),
         "status": kwargs.get("status") or "",
         "reason": kwargs.get("reason") or "",
+        "review_base_reason": kwargs.get("review_base_reason")
+        if kwargs.get("review_base_reason") is not None
+        else (kwargs.get("reason") or ""),
+        "review_weeks": list(kwargs.get("review_weeks") or []),
+        "related_plan_ids": list(kwargs.get("related_plan_ids") or []),
         "posting_date": (
             kwargs.get("posting_date").isoformat()
             if hasattr(kwargs.get("posting_date"), "isoformat")
@@ -2604,9 +2797,9 @@ def _preview_regular_plan_charge(child, target, today):
             )
         discount = None
         if scholarship:
-            discount = (scholarship.full_rate or Decimal("0")) - (scholarship.parent_amount or Decimal("0"))
-            if details["week_count"] and scholarship.full_rate:
-                discount = (discount * details["week_count"]).quantize(Decimal("0.01")) if discount else None
+            _family_pays, discount = parent_copay_after_scholarship(scholarship, details["amount"])
+            if discount <= 0:
+                discount = None
         return _charge_result_row(
             **base,
             status="would_post",
@@ -2632,7 +2825,9 @@ def _preview_regular_plan_charge(child, target, today):
     )
     discount = None
     if scholarship:
-        discount = (scholarship.full_rate or Decimal("0")) - (scholarship.parent_amount or Decimal("0"))
+        _family_pays, discount = parent_copay_after_scholarship(scholarship, amount)
+        if discount <= 0:
+            discount = None
     period = ", ".join(f"CC WK {n}" for n in week_numbers) if week_numbers else charge_date.isoformat()
     return _charge_result_row(
         **base,
@@ -2644,9 +2839,11 @@ def _preview_regular_plan_charge(child, target, today):
     )
 
 
-def _preview_4cs_plan_charge(child, target, today):
+def _preview_4cs_plan_charge(child, target, today, exclude_week_ids=None):
     scheduled = target.next_charge_date or today
-    period, profile, _older = _4cs_period_for_plan(child, target, scheduled)
+    period, profile, _older = _4cs_period_for_plan(
+        child, target, scheduled, exclude_week_ids=exclude_week_ids
+    )
     if target.last_auto_charge_date == scheduled:
         status = "skipped"
     elif period and period["amount"] == 0:
@@ -2655,25 +2852,38 @@ def _preview_4cs_plan_charge(child, target, today):
         status = "would_post"
     else:
         status = "skipped"
+    if status in {"would_post", "zero_copay"}:
+        _add_preview_week_ids(exclude_week_ids, period)
     return _4cs_period_row(child, target, period, profile, status, scheduled)
 
 
-def preview_plan_charge(child, target, today=None):
+def preview_plan_charge(child, target, today=None, exclude_week_ids=None):
     """Read-only preview of the next period for one child or extra plan."""
     today = today or timezone.localdate()
     if _uses_4cs_for(child, target):
-        return _preview_4cs_plan_charge(child, target, today)
+        return _preview_4cs_plan_charge(
+            child, target, today, exclude_week_ids=exclude_week_ids
+        )
     return _preview_regular_plan_charge(child, target, today)
 
 
-def preview_due_plan_charges(today=None, child=None, source="command"):
+def preview_due_plan_charges(
+    today=None, child=None, source="command", shared_preview_week_ids=None
+):
     """Structured dry-run of primary and extra plans. Does not write.
 
     Lists every period the selected source/mode would post, matching
     run_due_plan_charges_detailed max_periods.
+
+    shared_preview_week_ids is an optional child-pk → set map so a later
+    additional 4Cs plan (or future estimate) does not reuse contract weeks
+    an earlier target on the same child would have marked parent_posted.
     """
     today = today or timezone.localdate()
     max_periods, stale_days = _scheduler_limits(source)
+    consumed_by_child = (
+        shared_preview_week_ids if shared_preview_week_ids is not None else {}
+    )
     items = []
     for due_child in due_plan_charge_children(today=today, child=child):
         primary = primary_billing_plan(due_child)
@@ -2705,7 +2915,16 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
             continue
         try:
             items.extend(
-                _walk_due_periods(due_child, due_child, today, max_periods, persist=False)
+                _walk_due_periods(
+                    due_child,
+                    due_child,
+                    today,
+                    max_periods,
+                    persist=False,
+                    shared_preview_week_ids=_preview_week_ids_for_child(
+                        consumed_by_child, due_child
+                    ),
+                )
             )
         except Exception as exc:
             from .billing_scheduler import public_plan_exception_reason
@@ -2752,7 +2971,14 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
         try:
             items.extend(
                 _walk_due_periods(
-                    extra_plan.child, extra_plan, today, max_periods, persist=False
+                    extra_plan.child,
+                    extra_plan,
+                    today,
+                    max_periods,
+                    persist=False,
+                    shared_preview_week_ids=_preview_week_ids_for_child(
+                        consumed_by_child, extra_plan.child
+                    ),
                 )
             )
         except Exception as exc:
@@ -2769,6 +2995,7 @@ def preview_due_plan_charges(today=None, child=None, source="command"):
                     reason=public_plan_exception_reason(exc),
                 )
             )
+    allocate_unique_review_amounts(items)
     return items
 
 
