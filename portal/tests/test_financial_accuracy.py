@@ -25,14 +25,17 @@ from portal.agency_weeks import (
     sync_program_months,
     sync_program_weeks,
     thursday_of_program_week,
+    week_is_parent_billable,
 )
 from portal.billing_preview import (
+    PAGE_SIZE,
     build_recurring_billing_preview,
     operational_billing_snapshot,
 )
 from portal.billing_services import (
     ADMIN_MAX_PERIODS,
     SCHEDULER_STALE_DAYS,
+    allocate_unique_review_amounts,
     post_charge,
     post_check_refund,
     post_payment,
@@ -43,6 +46,7 @@ from portal.billing_services import (
 )
 from portal.family_list import family_balance
 from portal.models import (
+    PortalAgencyContractWeek,
     PortalChild,
     PortalChildBillingPlan,
     PortalFamily,
@@ -1098,3 +1102,577 @@ class PreviewSafeguardAndLedgerTests(FinancialFixtureMixin, TestCase):
         )
         self.assertEqual(preview_net, posted_net)
         self.assertEqual(preview_net, Decimal("80.00"))  # $70 private + $10 4Cs net
+
+
+def independent_unposted_copay_before_month(child, before_month):
+    """Unique unposted parent copay for weeks whose Thursday is before before_month.
+
+    Independent of preview helpers. Each contract-week pk is counted once.
+    """
+    totals = {}
+    seen = set()
+    weeks = PortalAgencyContractWeek.objects.filter(profile__child=child, parent_posted=False)
+    for week in weeks:
+        if week.pk in seen:
+            continue
+        seen.add(week.pk)
+        if not week_is_parent_billable(week):
+            continue
+        thursday = thursday_of_program_week(week.week_start, week.week_end)
+        if not thursday:
+            continue
+        month_date = date(thursday.year, thursday.month, 1)
+        if month_date >= before_month:
+            continue
+        amount = (week.parent_amount or Decimal("0.00")).quantize(MONEY)
+        totals[month_date] = totals.get(month_date, Decimal("0.00")) + amount
+    return totals
+
+
+@override_settings(PORTAL_PREVIEW_MODE=False)
+class OverlappingMonthlyReviewTests(FinancialFixtureMixin, TestCase):
+    """Older 4Cs review rows must count each contract week once per child."""
+
+    preview_day = date(2026, 11, 30)
+
+    def setUp(self):
+        _start_program()
+        self.unit = self._unit()
+        self.fund = save_scholarship_fund({"name": "YEA General Scholarship"})
+
+    def _monthly_4cs_child(self, slug, name, extra_plan=True, scholarship=True, copay="26.50"):
+        family = self._family(slug, name.split()[-1], billing_type="4Cs")
+        child = self._child(
+            family,
+            name,
+            plan="Monthly",
+            amount=copay,
+            billing_type="4Cs",
+            next_charge_date=self.preview_day,
+            charge_month_day=0,
+            charge_weekday=None,
+        )
+        self._save_4cs(
+            family, name, weekly_copay=copay, auth_start=date(2026, 10, 1), auth_end=date(2027, 1, 31)
+        )
+        child.refresh_from_db()
+        child.next_charge_date = self.preview_day
+        child.last_auto_charge_date = None
+        child.save()
+        PortalChildBillingPlan.objects.filter(child=child, sort_order=1).update(
+            billing_kind="4cs",
+            billing_plan="Monthly",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+            charge_month_day=0,
+            description="After-care",
+            program_key="after_school",
+        )
+        extra = None
+        if extra_plan:
+            with patch("portal.billing_services.timezone.localdate", return_value=self.preview_day):
+                update_child_billing_plan(
+                    family,
+                    name,
+                    "Monthly",
+                    amount=copay,
+                    billing_type="4Cs",
+                    auto_charge=True,
+                    next_charge_date=self.preview_day,
+                    charge_month_day=0,
+                    description="Before-care",
+                    program_key="before_care",
+                    create_new=True,
+                    skip_due_post=True,
+                )
+            extra = PortalChildBillingPlan.objects.get(child=child, description="Before-care")
+            PortalChildBillingPlan.objects.filter(pk=extra.pk).update(
+                billing_kind="4cs",
+                billing_plan="Monthly",
+                next_charge_date=self.preview_day,
+                last_auto_charge_date=None,
+                auto_charge=True,
+                charge_month_day=0,
+            )
+        primary = PortalChildBillingPlan.objects.filter(child=child, sort_order=1).first()
+        if scholarship:
+            self._attach_scholarship(
+                child, self.fund, copay, "10.00", plan=primary, start_date=date(2026, 10, 1)
+            )
+        return child, primary, extra
+
+    def test_two_monthly_4cs_plans_do_not_double_older_review_totals(self):
+        child, primary, extra = self._monthly_4cs_child("dup-rev", "Nora Dual")
+        by_month = independent_unposted_copay_before_month(child, date(2026, 12, 1))
+        october = by_month[date(2026, 10, 1)]
+        november = by_month[date(2026, 11, 1)]
+        expected_review = (october + november).quantize(MONEY)
+        self.assertEqual(october, Decimal("132.50"))
+        self.assertEqual(november, Decimal("106.00"))
+        self.assertEqual(expected_review, Decimal("238.50"))
+        expected_dec_gross = Decimal("106.00")
+        expected_dec_net, expected_dec_discount = expected_scholarship_split(
+            expected_dec_gross, "26.50", "10.00"
+        )
+        self.assertEqual(expected_dec_net, Decimal("40.00"))
+
+        page = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        review_rows = [row for row in page["rows"] if row.get("status") == "review"]
+        posting_rows = [
+            row
+            for row in page["rows"]
+            if row.get("status") == "would_post" and row.get("due_kind") == "due"
+        ]
+        self.assertEqual(Decimal(page["totals"]["review_amount"]), expected_review)
+        self.assertEqual(Decimal(page["totals"]["posting_amount"]), expected_dec_net)
+        self.assertEqual(
+            sum((Decimal(row["amount"] or "0") for row in review_rows), Decimal("0.00")),
+            expected_review,
+        )
+        plan_ids = {row.get("plan_id") for row in review_rows}
+        self.assertIn(primary.pk, plan_ids)
+        self.assertIn(extra.pk, plan_ids)
+        self.assertTrue(all(row.get("is_gross_estimate") for row in review_rows))
+        self.assertEqual(len(posting_rows), 1)
+        self.assertEqual(posting_rows[0]["final_amount"], "40.00")
+        self.assertEqual(posting_rows[0]["discount"], f"{expected_dec_discount:.2f}")
+        # Two monthly plans previously each contributed Oct+Nov, doubling Needs Review to $477.00.
+        self.assertEqual(expected_review * 2, Decimal("477.00"))
+        self.assertNotEqual(Decimal(page["totals"]["review_amount"]), expected_review * 2)
+        self.assertEqual(len(review_rows), 4)
+        self.assertEqual(page["status_counts"]["review"], 4)
+        self.assertTrue(any(row.get("related_plan_ids") for row in review_rows))
+        self.assertTrue(
+            any("related billing plan" in (row.get("reason") or "").lower() for row in review_rows)
+        )
+
+        preview = preview_due_plan_charges(today=self.preview_day, child=child, source="command")
+        self.assertEqual(
+            sum(
+                (Decimal(row["amount"] or "0") for row in preview if row["status"] == "review"),
+                Decimal("0.00"),
+            ),
+            expected_review,
+        )
+        self.assertEqual(_net_from_preview_rows(preview), expected_dec_net)
+
+    def test_partial_overlap_counts_each_week_once(self):
+        rows = [
+            {
+                "status": "review",
+                "plan_id": 1,
+                "amount": "79.50",
+                "review_weeks": [
+                    {"id": 11, "amount": "26.50"},
+                    {"id": 12, "amount": "26.50"},
+                    {"id": 13, "amount": "26.50"},
+                ],
+            },
+            {
+                "status": "review",
+                "plan_id": 2,
+                "amount": "53.00",
+                "review_weeks": [
+                    {"id": 13, "amount": "26.50"},
+                    {"id": 14, "amount": "26.50"},
+                ],
+            },
+            {
+                "status": "would_post",
+                "plan_id": 1,
+                "amount": "40.00",
+                "final_amount": "40.00",
+            },
+        ]
+        allocate_unique_review_amounts(rows)
+        self.assertEqual(rows[0]["amount"], "79.50")
+        self.assertEqual(rows[1]["amount"], "26.50")
+        self.assertEqual(rows[1]["related_plan_ids"], [1])
+        self.assertEqual(rows[2]["amount"], "40.00")
+        self.assertEqual(
+            Decimal(rows[0]["amount"]) + Decimal(rows[1]["amount"]),
+            Decimal("106.00"),
+        )
+
+    def test_distinct_contract_weeks_are_not_collapsed_by_amount_or_label(self):
+        rows = [
+            {
+                "status": "review",
+                "plan_id": 10,
+                "amount": "26.50",
+                "review_weeks": [{"id": 101, "amount": "26.50"}],
+            },
+            {
+                "status": "review",
+                "plan_id": 11,
+                "amount": "26.50",
+                "review_weeks": [{"id": 202, "amount": "26.50"}],
+            },
+        ]
+        allocate_unique_review_amounts(rows)
+        self.assertEqual(rows[0]["amount"], "26.50")
+        self.assertEqual(rows[1]["amount"], "26.50")
+        self.assertEqual(
+            Decimal(rows[0]["amount"]) + Decimal(rows[1]["amount"]),
+            Decimal("53.00"),
+        )
+
+    def test_distinct_authorizations_keep_separate_contract_weeks(self):
+        family = self._family("auth-mo", "AuthMo", billing_type="4Cs")
+        child = self._child(
+            family,
+            "Yara Auth",
+            plan="Monthly",
+            amount="26.50",
+            billing_type="4Cs",
+            next_charge_date=self.preview_day,
+            charge_month_day=0,
+            charge_weekday=None,
+        )
+        self._save_4cs(
+            family,
+            "Yara Auth",
+            weekly_copay="26.50",
+            auth_start=date(2026, 10, 1),
+            auth_end=date(2026, 10, 31),
+        )
+        self._save_4cs(
+            family,
+            "Yara Auth",
+            weekly_copay="20.00",
+            auth_start=date(2026, 11, 1),
+            auth_end=date(2027, 1, 31),
+            create_new=True,
+        )
+        child.refresh_from_db()
+        child.next_charge_date = self.preview_day
+        child.last_auto_charge_date = None
+        child.save()
+        PortalChildBillingPlan.objects.filter(child=child, sort_order=1).update(
+            billing_kind="4cs",
+            billing_plan="Monthly",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+            charge_month_day=0,
+        )
+        with patch("portal.billing_services.timezone.localdate", return_value=self.preview_day):
+            update_child_billing_plan(
+                family,
+                "Yara Auth",
+                "Monthly",
+                amount="20.00",
+                billing_type="4Cs",
+                auto_charge=True,
+                next_charge_date=self.preview_day,
+                charge_month_day=0,
+                description="Before-care",
+                program_key="before_care",
+                create_new=True,
+                skip_due_post=True,
+            )
+        extra = PortalChildBillingPlan.objects.get(child=child, description="Before-care")
+        PortalChildBillingPlan.objects.filter(pk=extra.pk).update(
+            billing_kind="4cs",
+            billing_plan="Monthly",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+            charge_month_day=0,
+        )
+        by_month = independent_unposted_copay_before_month(child, date(2026, 12, 1))
+        expected_review = sum(by_month.values(), Decimal("0.00"))
+        self.assertEqual(by_month[date(2026, 10, 1)], Decimal("132.50"))
+        self.assertEqual(by_month[date(2026, 11, 1)], Decimal("80.00"))
+        self.assertEqual(expected_review, Decimal("212.50"))
+        self.assertNotEqual(expected_review * 2, expected_review)
+        page = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        self.assertEqual(Decimal(page["totals"]["review_amount"]), expected_review)
+        self.assertEqual(Decimal(page["totals"]["posting_amount"]), Decimal("80.00"))
+        self.assertIn(extra.pk, {row.get("plan_id") for row in page["rows"]})
+
+    def test_distinct_children_and_households_are_not_collapsed(self):
+        first, _, extra_one = self._monthly_4cs_child("house-a", "Owen One")
+        second, _, extra_two = self._monthly_4cs_child("house-b", "Pia Two")
+        same_family = first.family
+        sibling = self._child(
+            same_family,
+            "Quinn Sib",
+            plan="Monthly",
+            amount="26.50",
+            billing_type="4Cs",
+            next_charge_date=self.preview_day,
+            charge_month_day=0,
+            charge_weekday=None,
+        )
+        self._save_4cs(
+            same_family,
+            "Quinn Sib",
+            weekly_copay="26.50",
+            auth_start=date(2026, 10, 1),
+            auth_end=date(2027, 1, 31),
+            create_new=True,
+        )
+        sibling.refresh_from_db()
+        sibling.next_charge_date = self.preview_day
+        sibling.last_auto_charge_date = None
+        sibling.save()
+        PortalChildBillingPlan.objects.filter(child=sibling, sort_order=1).update(
+            billing_kind="4cs",
+            billing_plan="Monthly",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+            charge_month_day=0,
+        )
+        self._attach_scholarship(
+            sibling, self.fund, "26.50", "10.00", start_date=date(2026, 10, 1)
+        )
+        expected = Decimal("0.00")
+        for child in (first, second, sibling):
+            by_month = independent_unposted_copay_before_month(child, date(2026, 12, 1))
+            expected += sum(by_month.values(), Decimal("0.00"))
+        self.assertEqual(expected, Decimal("715.50"))
+        page = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        self.assertEqual(Decimal(page["totals"]["review_amount"]), expected)
+        self.assertEqual(Decimal(page["totals"]["posting_amount"]), Decimal("120.00"))
+        self.assertIn(extra_one.pk, {row.get("plan_id") for row in page["rows"]})
+        self.assertIn(extra_two.pk, {row.get("plan_id") for row in page["rows"]})
+
+    def test_weekly_and_biweekly_dual_4cs_do_not_emit_monthly_review(self):
+        family = self._family("wk-dual", "WeeklyDual", billing_type="4Cs")
+        child = self._child(
+            family,
+            "Rita Week",
+            plan="Weekly",
+            amount="26.50",
+            billing_type="4Cs",
+            next_charge_date=self.preview_day,
+        )
+        self._save_4cs(family, "Rita Week", auth_start=date(2026, 10, 1), auth_end=date(2027, 1, 31))
+        child.refresh_from_db()
+        child.next_charge_date = self.preview_day
+        child.last_auto_charge_date = None
+        child.save()
+        PortalChildBillingPlan.objects.filter(child=child, sort_order=1).update(
+            billing_kind="4cs",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+        )
+        with patch("portal.billing_services.timezone.localdate", return_value=self.preview_day):
+            update_child_billing_plan(
+                family,
+                "Rita Week",
+                "Weekly",
+                amount="26.50",
+                billing_type="4Cs",
+                auto_charge=True,
+                next_charge_date=self.preview_day,
+                charge_weekday=3,
+                description="Before-care",
+                program_key="before_care",
+                create_new=True,
+                skip_due_post=True,
+            )
+        extra = PortalChildBillingPlan.objects.get(child=child, description="Before-care")
+        PortalChildBillingPlan.objects.filter(pk=extra.pk).update(
+            billing_kind="4cs",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+        )
+        page = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        self.assertEqual(Decimal(page["totals"]["review_amount"]), Decimal("0.00"))
+        posting = [
+            row
+            for row in page["rows"]
+            if row.get("status") == "would_post" and row.get("child_id") == child.pk
+        ]
+        self.assertEqual(len(posting), 1)
+
+        bi_family = self._family("bi-dual", "BiDual", billing_type="4Cs")
+        bi_child = self._child(
+            bi_family,
+            "Sid Biweek",
+            plan="Bi-weekly",
+            amount="26.50",
+            billing_type="4Cs",
+            next_charge_date=self.preview_day,
+        )
+        self._save_4cs(bi_family, "Sid Biweek", auth_start=date(2026, 10, 1), auth_end=date(2027, 1, 31))
+        bi_child.refresh_from_db()
+        bi_child.next_charge_date = self.preview_day
+        bi_child.last_auto_charge_date = None
+        bi_child.save()
+        PortalChildBillingPlan.objects.filter(child=bi_child, sort_order=1).update(
+            billing_kind="4cs",
+            billing_plan="Bi-weekly",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+        )
+        with patch("portal.billing_services.timezone.localdate", return_value=self.preview_day):
+            update_child_billing_plan(
+                bi_family,
+                "Sid Biweek",
+                "Bi-weekly",
+                amount="26.50",
+                billing_type="4Cs",
+                auto_charge=True,
+                next_charge_date=self.preview_day,
+                charge_weekday=3,
+                description="Before-care",
+                program_key="before_care",
+                create_new=True,
+                skip_due_post=True,
+            )
+        PortalChildBillingPlan.objects.filter(child=bi_child, description="Before-care").update(
+            billing_kind="4cs",
+            billing_plan="Bi-weekly",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+        )
+        page_bi = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        bi_rows = [row for row in page_bi["rows"] if row.get("child_id") == bi_child.pk]
+        self.assertFalse(any(row.get("status") == "review" for row in bi_rows), bi_rows)
+        posting_bi = [
+            row
+            for row in bi_rows
+            if row.get("status") == "would_post" and row.get("due_kind") == "due"
+        ]
+        self.assertTrue(posting_bi, bi_rows)
+        periods = [row.get("service_period") or row.get("description") for row in posting_bi]
+        self.assertEqual(len(periods), len(set(periods)), periods)
+
+    def test_non_scholarship_full_scholarship_and_zero_copay_keep_review_separate(self):
+        child, _, _ = self._monthly_4cs_child("nosch", "Sam Plain", scholarship=False)
+        expected_review = sum(
+            independent_unposted_copay_before_month(child, date(2026, 12, 1)).values(),
+            Decimal("0.00"),
+        )
+        page = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        self.assertEqual(Decimal(page["totals"]["review_amount"]), expected_review)
+        self.assertEqual(Decimal(page["totals"]["posting_amount"]), Decimal("106.00"))
+
+        full, _, _ = self._monthly_4cs_child("fullsch", "Tess Full", extra_plan=False)
+        PortalScholarshipAssignment.objects.filter(child=full).update(parent_amount=Decimal("0.00"))
+        page_full = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        rows = [row for row in page_full["rows"] if row.get("child_id") == full.pk]
+        posting = [row for row in rows if row.get("status") == "would_post"]
+        self.assertEqual(posting[0]["final_amount"], "0.00")
+        self.assertEqual(posting[0]["discount"], "106.00")
+        self.assertNotEqual(Decimal(page_full["totals"]["review_amount"]), Decimal("0.00"))
+
+        zero_family = self._family("zcopay", "Zero", billing_type="4Cs")
+        zero = self._child(
+            zero_family,
+            "Uma Zero",
+            plan="Monthly",
+            amount="26.50",
+            billing_type="4Cs",
+            next_charge_date=self.preview_day,
+            charge_month_day=0,
+        )
+        self._save_4cs(
+            zero_family,
+            "Uma Zero",
+            weekly_copay="0.00",
+            auth_start=date(2026, 10, 1),
+            auth_end=date(2027, 1, 31),
+        )
+        PortalChildBillingPlan.objects.filter(child=zero, sort_order=1).update(
+            billing_kind="4cs",
+            billing_plan="Monthly",
+            next_charge_date=self.preview_day,
+            last_auto_charge_date=None,
+            auto_charge=True,
+            charge_month_day=0,
+        )
+        page_zero = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        zero_rows = [row for row in page_zero["rows"] if row.get("child_id") == zero.pk]
+        self.assertTrue(any(row["status"] in {"zero_copay", "review"} for row in zero_rows), zero_rows)
+        self.assertFalse(
+            any(
+                row.get("status") == "would_post" and Decimal(row.get("final_amount") or "0") > 0
+                for row in zero_rows
+            )
+        )
+
+    def test_filtered_paginated_and_repeated_preview_reconcile(self):
+        child, primary, extra = self._monthly_4cs_child("page-rev", "Vera Page")
+        expected_review = Decimal("238.50")
+        before = operational_billing_snapshot()
+        first = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        second = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        self.assertEqual(first["totals"]["review_amount"], second["totals"]["review_amount"])
+        self.assertEqual(Decimal(first["totals"]["review_amount"]), expected_review)
+        self.assertEqual(operational_billing_snapshot(), before)
+
+        filtered = build_recurring_billing_preview(
+            today=self.preview_day,
+            mode="command",
+            filters={"cadence": "monthly", "program": "before_care"},
+        )
+        self.assertEqual(Decimal(filtered["totals"]["review_amount"]), expected_review)
+        self.assertTrue(all(row.get("plan_id") == extra.pk for row in filtered["rows"] if row.get("status") == "review"))
+
+        paged = build_recurring_billing_preview(
+            today=self.preview_day, mode="command", page=1, page_size=1
+        )
+        self.assertEqual(Decimal(paged["totals"]["review_amount"]), expected_review)
+        self.assertEqual(len(paged["rows"]), 1)
+        self.assertGreater(paged["page"]["pages"], 1)
+        self.assertEqual(Decimal(paged["totals"]["posting_amount"]), Decimal("40.00"))
+        self.assertEqual(paged["status_counts"]["review"], first["status_counts"]["review"])
+        self.assertEqual(
+            sum((Decimal(row["amount"] or "0") for row in first["rows"] if row.get("status") == "review"), Decimal("0.00")),
+            Decimal(first["totals"]["review_amount"]),
+        )
+        self.assertEqual(first["status_counts"]["review"], len([row for row in first["rows"] if row.get("status") == "review"]))
+
+        future = self._monthly_4cs_child(
+            "fut-rev", "Wes Later", extra_plan=False, scholarship=True
+        )[0]
+        PortalChildBillingPlan.objects.filter(child=future).update(
+            next_charge_date=date(2026, 12, 31), last_auto_charge_date=None
+        )
+        future.next_charge_date = date(2026, 12, 31)
+        future.save(update_fields=["next_charge_date"])
+        page_future = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        future_rows = [row for row in page_future["rows"] if row.get("child_id") == future.pk]
+        self.assertTrue(all(row.get("due_kind") == "future" for row in future_rows), future_rows)
+        self.assertFalse(any(row.get("status") == "review" for row in future_rows))
+        self.assertGreater(Decimal(page_future["totals"]["future_amount"]), Decimal("0.00"))
+        self.assertEqual(Decimal(page_future["totals"]["posting_amount"]), Decimal("40.00"))
+        self.assertEqual(Decimal(page_future["totals"]["review_amount"]), expected_review)
+
+    def test_preview_does_not_post_review_or_write_weeks(self):
+        child, _, _ = self._monthly_4cs_child("ro-rev", "Xena Read")
+        week_before = list(
+            PortalAgencyContractWeek.objects.filter(profile__child=child).values_list(
+                "pk", "parent_posted", "parent_posted_on"
+            )
+        )
+        ledger_before = list(PortalLedgerEntry.objects.values_list("pk", flat=True))
+        build_recurring_billing_preview(today=self.preview_day, mode="command")
+        preview_due_plan_charges(today=self.preview_day, child=child, source="command")
+        self.assertEqual(
+            list(
+                PortalAgencyContractWeek.objects.filter(profile__child=child).values_list(
+                    "pk", "parent_posted", "parent_posted_on"
+                )
+            ),
+            week_before,
+        )
+        self.assertEqual(list(PortalLedgerEntry.objects.values_list("pk", flat=True)), ledger_before)
+
+        before_pks = set(PortalLedgerEntry.objects.values_list("pk", flat=True))
+        with patch("portal.billing_services.timezone.localdate", return_value=self.preview_day):
+            run_due_plan_charges_detailed(today=self.preview_day, child=child, source="command")
+        created = list(PortalLedgerEntry.objects.filter(family=child.family).exclude(pk__in=before_pks))
+        posted_net = sum((entry.amount for entry in created), Decimal("0.00"))
+        self.assertEqual(posted_net, Decimal("40.00"))
+        self.assertFalse(any("October" in (entry.description or "") for entry in created))

@@ -23,6 +23,7 @@ from .billing_services import (
     _plan_row_of,
     active_scholarship_for_plan,
     agency_profile_covering,
+    allocate_unique_review_amounts,
     attach_charge_identity,
     child_can_receive_recurring_charges,
     plan_program_is_billable,
@@ -319,6 +320,8 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
             ),
             "is_gross_estimate": is_gross_estimate,
             "final_amount": f"{net:.2f}",
+            "review_weeks": list(row.get("review_weeks") or []),
+            "related_plan_ids": list(row.get("related_plan_ids") or []),
             "program_key": program_key or infer_program_key(row.get("program") or ""),
             "program_label": row.get("program") or program_label(program_key) or "—",
         }
@@ -601,6 +604,7 @@ def build_recurring_billing_preview(today=None, mode=MODE_COMMAND, filters=None,
         )
     )
     filtered = _filter_rows(all_rows, filters)
+    allocate_unique_review_amounts(filtered)
     paged = paginate_rows(filtered, page, page_size=page_size)
     counts = {
         "due": sum(1 for row in filtered if row.get("due_kind") == "due"),

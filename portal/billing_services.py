@@ -2304,6 +2304,18 @@ def _uses_4cs_for(child, target):
     return plan_uses_4cs_copay(child, primary_billing_plan(child))
 
 
+def _review_weeks_payload(period):
+    """Stable contract-week ids and parent amounts for unique review totals."""
+    payload = []
+    for week in period.get("weeks") or []:
+        pk = getattr(week, "pk", None)
+        if not pk:
+            continue
+        amount = getattr(week, "parent_amount", None) or Decimal("0")
+        payload.append({"id": int(pk), "amount": f"{Decimal(amount):.2f}"})
+    return payload
+
+
 def _older_unposted_review_row(child, target, period):
     return _charge_result_row(
         **_identity_kwargs(child, target),
@@ -2318,6 +2330,7 @@ def _older_unposted_review_row(child, target, period):
         amount_kind="gross_estimate",
         service_period=period.get("label") or "",
         description=period.get("label") or "",
+        review_weeks=_review_weeks_payload(period),
         reason=(
             "Older unposted 4Cs month needs administrator review and was not "
             "substituted for this scheduled charge. Amount shown is the gross "
@@ -2326,6 +2339,82 @@ def _older_unposted_review_row(child, target, period):
         ),
         posting_date="",
     )
+
+
+def allocate_unique_review_amounts(rows):
+    """Count each contract-week once when summing older 4Cs review estimates.
+
+    Overlapping monthly 4Cs plans on the same child keep a detail row per
+    plan so staff can see every related billing plan. Amounts use unique
+    week ids in the current row set, not names, month labels, or cadence.
+    Rows without review_weeks are left unchanged.
+    """
+    counted = set()
+    week_plans = {}
+    for row in rows or []:
+        if row.get("status") != "review":
+            continue
+        plan_id = row.get("plan_id")
+        for week in row.get("review_weeks") or []:
+            week_id = week.get("id")
+            if not week_id:
+                continue
+            week_plans.setdefault(week_id, set())
+            if plan_id:
+                week_plans[week_id].add(plan_id)
+    for row in rows or []:
+        if row.get("status") != "review":
+            continue
+        weeks = row.get("review_weeks") or []
+        if not weeks:
+            continue
+        unique = Decimal("0.00")
+        related = set()
+        new_ids = []
+        overlap_ids = []
+        for week in weeks:
+            week_id = week.get("id")
+            if not week_id:
+                continue
+            related.update(week_plans.get(week_id) or [])
+            if week_id in counted:
+                overlap_ids.append(week_id)
+                continue
+            counted.add(week_id)
+            new_ids.append(week_id)
+            try:
+                unique += Decimal(str(week.get("amount") or "0"))
+            except (InvalidOperation, TypeError, ValueError):
+                continue
+        unique = unique.quantize(Decimal("0.01"))
+        row["amount"] = f"{unique:.2f}"
+        row["copay"] = f"{unique:.2f}"
+        if row.get("final_amount") not in (None, ""):
+            row["final_amount"] = f"{unique:.2f}"
+        plan_id = row.get("plan_id")
+        related_ids = [item for item in sorted(related) if item != plan_id]
+        row["related_plan_ids"] = related_ids
+        if related_ids:
+            others = ", ".join(str(item) for item in related_ids)
+            note = (
+                f"Related billing plan(s) {others} reference the same "
+                "unposted contract weeks."
+            )
+            if note not in (row.get("reason") or ""):
+                row["reason"] = " ".join(
+                    part for part in (row.get("reason") or "", note) if part
+                )
+        if weeks and not new_ids:
+            overlap_note = (
+                "Amount is $0.00 because these contract weeks are already "
+                "included in the Needs review total for another billing plan "
+                "on this member."
+            )
+            if overlap_note not in (row.get("reason") or ""):
+                row["reason"] = " ".join(
+                    part for part in (row.get("reason") or "", overlap_note) if part
+                )
+    return rows
 
 
 def _4cs_period_row(child, target, period, profile, status, posting_date):
@@ -2604,6 +2693,8 @@ def _charge_result_row(**kwargs):
         "duplicate": bool(kwargs.get("duplicate")),
         "status": kwargs.get("status") or "",
         "reason": kwargs.get("reason") or "",
+        "review_weeks": list(kwargs.get("review_weeks") or []),
+        "related_plan_ids": list(kwargs.get("related_plan_ids") or []),
         "posting_date": (
             kwargs.get("posting_date").isoformat()
             if hasattr(kwargs.get("posting_date"), "isoformat")
@@ -2869,6 +2960,7 @@ def preview_due_plan_charges(
                     reason=public_plan_exception_reason(exc),
                 )
             )
+    allocate_unique_review_amounts(items)
     return items
 
 

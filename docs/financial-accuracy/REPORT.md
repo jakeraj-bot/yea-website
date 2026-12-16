@@ -64,6 +64,24 @@ Dry-run consumption was per `_MutableChargeTarget`. Two due 4Cs plans could both
 
 Correction: preview shares an in-memory week-id set **per child** across primary, additional, catch-up, and future-estimate walks. Invalid dual-4Cs configurations no longer inflate posting totals. Mixed private + 4Cs is unchanged (different charge kinds). No new funding policy was invented.
 
+### F-02 — Overlapping monthly 4Cs review periods duplicated Needs Review
+
+Shared week-id consumption applies to **would-post / zero-copay** periods. Older unposted monthly review rows are emitted per target (`older_emitted` is local to each `_walk_due_periods` call). Two monthly 4Cs plans on the same child therefore each listed the same October and November contract weeks.
+
+Synthetic reproduction (preview date November 30, weekly copay $26.50):
+
+| | Amount | Kind |
+|--|------:|------|
+| October older gross copay | $132.50 | review / gross estimate |
+| November older gross copay | $106.00 | review / gross estimate |
+| **Correct Needs Review** | **$238.50** | unique contract-week pks |
+| **Incorrect displayed amount (before)** | **$477.00** | $238.50 × two plans |
+| Eligible December net (scholarship $10 / $26.50) | **$40.00** | unchanged; weeks already shared |
+
+Failing regression before the correction: `Decimal('477.00') != Decimal('238.50')`.
+
+Correction: each older review row carries `review_weeks` (`id` + parent amount). `allocate_unique_review_amounts` counts each contract-week pk **once** in the current row set, keeps a detail row for every related billing plan, and records `related_plan_ids`. Dedup is by week id, not by dollar amount, month label, child name, or cadence. Filtered previews re-allocate so a program/plan filter still shows the unique weeks present in that subset. Eligible-to-post is unchanged. Preview still does not write.
+
 ---
 
 ## 2. Independent calculation results
@@ -97,6 +115,17 @@ discount    = gross − family_pays
 | S18 | Duplicate “Jordan Jacobs” in two families | — | — | — | distinct family_id / child_id / plan_id |
 
 Review-required older 4Cs months: gross estimate only; not in `posting_amount`.
+
+| ID | Scenario | Independent expected | Preview after F-02 |
+|----|----------|----------------------|--------------------|
+| R1 | Two monthly 4Cs plans, identical older weeks | Review $238.50, eligible $40.00 | $238.50 / $40.00 (was $477.00 / $40.00) |
+| R2 | Partial overlap of week ids 11–13 and 13–14 | Unique sum $106.00 | $79.50 + $26.50 |
+| R3 | Distinct sequential auths ($26.50 Oct, $20.00 Nov) | Review $212.50, eligible Dec $80.00 | same; not collapsed to one copay |
+| R4 | Distinct week ids with the same $26.50 amount | $53.00 | both weeks kept |
+| R5 | Two households + sibling in first household | Review $715.50, eligible $120.00 | children not merged |
+| R6 | Weekly / biweekly dual 4Cs | No monthly review rows | review $0.00 |
+| R7 | Filtered before-care / page size 1 / repeat GET | Review still $238.50 | totals from filtered unique weeks |
+| R8 | Future Dec 31 monthly 4Cs | Future estimate; no older review | eligible still $40.00 for the due child |
 
 ---
 
@@ -351,12 +380,22 @@ Keep these **separate** from this preview-accuracy PR:
 
 ## 12. Files changed (implementation)
 
-- `portal/billing_services.py` — 4Cs preview discount; private-pay ratio; shared in-memory 4Cs week consumption across targets; review gross-estimate labeling
+- `portal/billing_services.py` — 4Cs preview discount; private-pay ratio; shared in-memory 4Cs week consumption across targets; review gross-estimate labeling; unique contract-week review allocation (`allocate_unique_review_amounts`)
 - `portal/agency_weeks.py` — optional `exclude_week_ids` on child period selectors
-- `portal/billing_preview.py` — child-level week sharing into future estimates; gross-estimate labels and review totals
+- `portal/billing_preview.py` — child-level week sharing into future estimates; gross-estimate labels and review totals; re-allocate unique review amounts after filter/before pagination
 - `portal/billing_scheduler.py` — forwards shared preview week ids
 - `templates/portal/admin/member_billing.html` — review totals labeled as gross estimates, not amounts owed
-- `portal/tests/test_financial_accuracy.py` — independent scenarios
+- `portal/tests/test_financial_accuracy.py` — independent scenarios, including overlapping monthly review
 - `portal/tests/test_recurring_billing_preview.py` — F-01 and review-total regressions
 - `.github/workflows/ci.yml` — include the new module in the PostgreSQL job
 - `docs/financial-accuracy/REPORT.md` — this document
+
+---
+
+## 13. F-02 local verification (synthetic only)
+
+- Overlapping monthly review class: 9 tests OK (includes the original $477.00 → $238.50 case).
+- SQLite full suite: **1194 tests, OK (2 skipped)**.
+- PostgreSQL targeted CI module list: **322 tests, OK**.
+- Preview GET / dry-run snapshot: ledger, plans, `parent_posted`, billing runs, and scheduler locks unchanged.
+- Posted December ledger for the dual-monthly scholarship fixture remains **$40.00**; October/November review rows are not posted.
