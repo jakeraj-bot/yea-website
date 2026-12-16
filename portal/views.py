@@ -1303,7 +1303,7 @@ def _messages_context(area, page_title, request, **extra):
     return base
 
 
-def _support_context(area, page_title, request, preview_family=None, base_context=None, **extra):
+def _support_context(area, page_title, request, preview_family=None, base_context=None, family=None, **extra):
     ticket_id = request.GET.get("ticket")
     if base_context is not None:
         base = dict(base_context)
@@ -1318,8 +1318,10 @@ def _support_context(area, page_title, request, preview_family=None, base_contex
         base = _portal_context("admin", page_title, **extra)
     base["portal_area"] = area
     if portal_is_live():
-        tickets = get_support_tickets_live(area, preview_family)
-        active_ticket = get_support_ticket_live(ticket_id, area, preview_family)
+        tickets = get_support_tickets_live(area, preview_family, family=family)
+        active_ticket = get_support_ticket_live(
+            ticket_id, area, preview_family, family=family
+        )
         unread = count_support_unread_live(for_admin=(area == "admin"))
     else:
         tickets = get_support_tickets(area, preview_family)
@@ -1502,10 +1504,12 @@ def parent_page(request, page):
             context["tax_eligibility"] = TAX_STATEMENT_ELIGIBILITY.get(preview_key, {})
     if page == "support":
         family_slug = None
+        family_obj = None
         if _parent_live_mode(request):
             account = get_parent_account(request.user)
             if account:
-                family_slug = account.family.slug
+                family_obj = account.family
+                family_slug = family_obj.slug
         if not family_slug:
             preview_key = _parent_preview_key(request)
             family_slug = PREVIEW_FAMILY_SLUG.get(preview_key, "jacobs")
@@ -1514,6 +1518,7 @@ def parent_page(request, page):
             "Support",
             request,
             preview_family=family_slug,
+            family=family_obj,
             base_context=context,
         )
     if page == "contact-us":
@@ -5989,6 +5994,7 @@ def admin_parent_preview(request, family_slug, page="dashboard"):
                 "Support",
                 request,
                 preview_family=family.slug,
+                family=family,
                 base_context=context,
             )
             context["admin_support_preview"] = True

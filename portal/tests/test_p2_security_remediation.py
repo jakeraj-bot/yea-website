@@ -14,7 +14,11 @@ from django.urls import reverse
 
 from portal.billing_services import post_charge
 from portal.deploy_safety import assert_preview_configuration_safe, preview_bypass_forbidden
-from portal.live_services import parent_may_access_support_ticket
+from portal.live_services import (
+    get_support_ticket_live,
+    get_support_tickets_live,
+    parent_may_access_support_ticket,
+)
 from portal.models import (
     PortalAccountBalancePaidMark,
     PortalAgencyContractWeek,
@@ -138,6 +142,20 @@ class P2FixtureMixin:
             username="parent:lee", password="ParentPass123", email="lee@example.com"
         )
         PortalParentAccount.objects.create(user=self.parent_26, family=self.family_26)
+
+        self.family_26_rivera = PortalFamily.objects.create(
+            unit=self.school_26,
+            slug="rivera",
+            name="Rivera 26",
+            status="Active",
+            billing_type="Private pay",
+        )
+        self.parent_26_rivera = User.objects.create_user(
+            username="parent:rivera26",
+            password="ParentPass123",
+            email="rivera26@example.com",
+        )
+        PortalParentAccount.objects.create(user=self.parent_26_rivera, family=self.family_26_rivera)
 
         self.inactive_staff = User.objects.create_user(username="staff:inactive", password="StaffPass123")
         PortalStaffAccount.objects.create(
@@ -350,6 +368,203 @@ class SupportCommunicationTests(P2FixtureMixin, TestCase):
         )
         self.assertEqual(denied.status_code, 302)
         self.assertFalse(SupportMessage.objects.filter(ticket=other_ticket).exists())
+
+    def _historical_ticket(self, *, ticket_id, unit, slug, family=None, from_area="parent"):
+        return SupportTicket.objects.create(
+            ticket_id=ticket_id,
+            from_area=from_area,
+            family=family,
+            from_name="Historical",
+            unit=unit,
+            subject="Help",
+            category="other",
+            preview_family_slug=slug,
+        )
+
+    def _listed_ticket_ids(self, family):
+        return {row["id"] for row in get_support_tickets_live("parent", family=family)}
+
+    def _support_page(self, ticket_id=None):
+        url = reverse("portal_parent_page", kwargs={"page": "support"})
+        if ticket_id:
+            url = f"{url}?ticket={ticket_id}"
+        return self.client.get(url)
+
+    def _page_ticket_ids(self, response):
+        tickets = response.context["support_tickets"]
+        return {row["id"] for row in tickets}
+
+    def test_identical_slug_at_other_school_does_not_grant_historical_access(self):
+        """Same family slug at School 18 and School 26 is not interchangeable."""
+        ticket_26 = self._historical_ticket(
+            ticket_id="tkt-hist-rivera-26",
+            unit=self.school_26,
+            slug="rivera",
+        )
+        ticket_18 = self._historical_ticket(
+            ticket_id="tkt-hist-rivera-18",
+            unit=self.school_18,
+            slug="rivera",
+        )
+        self.assertEqual(self.family_18.slug, self.family_26_rivera.slug)
+        self.assertNotEqual(self.family_18.unit_id, self.family_26_rivera.unit_id)
+
+        self.assertTrue(parent_may_access_support_ticket(ticket_18, self.family_18))
+        self.assertFalse(parent_may_access_support_ticket(ticket_18, self.family_26_rivera))
+        self.assertTrue(parent_may_access_support_ticket(ticket_26, self.family_26_rivera))
+        self.assertFalse(parent_may_access_support_ticket(ticket_26, self.family_18))
+
+        self.assertEqual(self._listed_ticket_ids(self.family_18), {ticket_18.ticket_id})
+        self.assertEqual(self._listed_ticket_ids(self.family_26_rivera), {ticket_26.ticket_id})
+        opened_as_18 = get_support_ticket_live(
+            ticket_26.ticket_id, "parent", family=self.family_18
+        )
+        self.assertEqual(opened_as_18["id"], ticket_18.ticket_id)
+        self.assertEqual(
+            get_support_ticket_live(ticket_26.ticket_id, "parent", family=self.family_26_rivera)["id"],
+            ticket_26.ticket_id,
+        )
+
+        self._parent_login(self.parent_18)
+        listed = self._support_page(ticket_26.ticket_id)
+        self.assertEqual(listed.status_code, 200)
+        self.assertIn(ticket_18.ticket_id, self._page_ticket_ids(listed))
+        self.assertNotIn(ticket_26.ticket_id, self._page_ticket_ids(listed))
+        active = listed.context["active_ticket"]
+        self.assertIsNotNone(active)
+        self.assertNotEqual(active["id"], ticket_26.ticket_id)
+
+        denied = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket_26.ticket_id, "body": "Cross-school slug"},
+        )
+        self.assertEqual(denied.status_code, 302)
+        self.assertFalse(SupportMessage.objects.filter(ticket=ticket_26).exists())
+        ticket_26.refresh_from_db()
+        self.assertIsNone(ticket_26.family_id)
+        self.assertEqual(ticket_26.preview_family_slug, "rivera")
+        self.assertEqual(ticket_26.unit_id, self.school_26.pk)
+        self.assertEqual(ticket_26.status, "Open")
+
+        self._parent_login(self.parent_26_rivera)
+        owned_page = self._support_page(ticket_26.ticket_id)
+        self.assertEqual(owned_page.status_code, 200)
+        self.assertEqual(self._page_ticket_ids(owned_page), {ticket_26.ticket_id})
+        self.assertNotIn(ticket_18.ticket_id, self._page_ticket_ids(owned_page))
+        self.assertEqual(owned_page.context["active_ticket"]["id"], ticket_26.ticket_id)
+        allowed = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket_26.ticket_id, "body": "Following up at 26"},
+        )
+        self.assertEqual(allowed.status_code, 302)
+        self.assertTrue(SupportMessage.objects.filter(ticket=ticket_26).exists())
+        self.assertFalse(SupportMessage.objects.filter(ticket=ticket_18).exists())
+
+    def test_correct_household_and_school_ownership_lists_and_replies(self):
+        ticket = SupportTicket.objects.create(
+            ticket_id="tkt-owned-18-stale-slug",
+            from_area="parent",
+            family=self.family_18,
+            from_name=self.family_18.name,
+            unit=self.school_18,
+            subject="Help",
+            category="other",
+            preview_family_slug=self.family_26.slug,
+        )
+        self.assertTrue(parent_may_access_support_ticket(ticket, self.family_18))
+        self.assertFalse(parent_may_access_support_ticket(ticket, self.family_26_rivera))
+        self.assertIn(ticket.ticket_id, self._listed_ticket_ids(self.family_18))
+        self.assertNotIn(ticket.ticket_id, self._listed_ticket_ids(self.family_26_rivera))
+
+        self._parent_login(self.parent_18)
+        page = self._support_page(ticket.ticket_id)
+        self.assertEqual(page.context["active_ticket"]["id"], ticket.ticket_id)
+        response = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket.ticket_id, "body": "Own school"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(SupportMessage.objects.filter(ticket=ticket).exists())
+
+        self._parent_login(self.parent_26_rivera)
+        other_page = self._support_page(ticket.ticket_id)
+        self.assertNotIn(ticket.ticket_id, self._page_ticket_ids(other_page))
+        self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket.ticket_id, "body": "Same slug other school"},
+        )
+        self.assertEqual(SupportMessage.objects.filter(ticket=ticket).count(), 1)
+
+    def test_conflicting_school_ownership_denies_listing_and_reply(self):
+        ticket = SupportTicket.objects.create(
+            ticket_id="tkt-fk-18-unit-26",
+            from_area="parent",
+            family=self.family_18,
+            from_name=self.family_18.name,
+            unit=self.school_26,
+            subject="Help",
+            category="other",
+            preview_family_slug="rivera",
+        )
+        self.assertFalse(parent_may_access_support_ticket(ticket, self.family_18))
+        self.assertFalse(parent_may_access_support_ticket(ticket, self.family_26_rivera))
+        self.assertNotIn(ticket.ticket_id, self._listed_ticket_ids(self.family_18))
+        self.assertNotIn(ticket.ticket_id, self._listed_ticket_ids(self.family_26_rivera))
+
+        before = (ticket.family_id, ticket.unit_id, ticket.preview_family_slug, ticket.status)
+        for user in (self.parent_18, self.parent_26_rivera):
+            self._parent_login(user)
+            page = self._support_page(ticket.ticket_id)
+            self.assertNotIn(ticket.ticket_id, self._page_ticket_ids(page))
+            self.client.post(
+                reverse("portal_support_ticket_reply"),
+                {"ticket_id": ticket.ticket_id, "body": "Conflict"},
+            )
+        ticket.refresh_from_db()
+        self.assertEqual(
+            (ticket.family_id, ticket.unit_id, ticket.preview_family_slug, ticket.status),
+            before,
+        )
+        self.assertFalse(SupportMessage.objects.filter(ticket=ticket).exists())
+
+    def test_missing_or_ambiguous_historical_ownership_is_denied(self):
+        blank = self._historical_ticket(
+            ticket_id="tkt-hist-blank",
+            unit=self.school_18,
+            slug="",
+        )
+        staff_origin = self._historical_ticket(
+            ticket_id="tkt-hist-staff-origin",
+            unit=self.school_18,
+            slug="rivera",
+            from_area="staff",
+        )
+        self.assertFalse(parent_may_access_support_ticket(blank, self.family_18))
+        self.assertFalse(parent_may_access_support_ticket(staff_origin, self.family_18))
+        self.assertNotIn(blank.ticket_id, self._listed_ticket_ids(self.family_18))
+        self.assertNotIn(staff_origin.ticket_id, self._listed_ticket_ids(self.family_18))
+
+        self._parent_login(self.parent_18)
+        page = self._support_page(blank.ticket_id)
+        self.assertNotIn(blank.ticket_id, self._page_ticket_ids(page))
+        self.assertNotIn(staff_origin.ticket_id, self._page_ticket_ids(page))
+        for ticket in (blank, staff_origin):
+            self.client.post(
+                reverse("portal_support_ticket_reply"),
+                {"ticket_id": ticket.ticket_id, "body": "Guess"},
+            )
+            ticket.refresh_from_db()
+            self.assertIsNone(ticket.family_id)
+            self.assertFalse(SupportMessage.objects.filter(ticket=ticket).exists())
+
+    def test_parent_listing_without_family_context_is_empty(self):
+        self._historical_ticket(
+            ticket_id="tkt-hist-needs-family",
+            unit=self.school_18,
+            slug="rivera",
+        )
+        self.assertEqual(get_support_tickets_live("parent", preview_family="rivera"), [])
+        self.assertIsNone(get_support_ticket_live("tkt-hist-needs-family", "parent", preview_family="rivera"))
 
     def test_staff_can_create_and_cannot_impersonate_admin(self):
         _login(self.client, self.staff_18, "staff", "school-18")
