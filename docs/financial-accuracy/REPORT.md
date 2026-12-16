@@ -82,6 +82,19 @@ Failing regression before the correction: `Decimal('477.00') != Decimal('238.50'
 
 Correction: each older review row carries `review_weeks` (`id` + parent amount). `allocate_unique_review_amounts` counts each contract-week pk **once** in the current row set, keeps a detail row for every related billing plan, and records `related_plan_ids`. Dedup is by week id, not by dollar amount, month label, child name, or cadence. Filtered previews re-allocate so a program/plan filter still shows the unique weeks present in that subset. Eligible-to-post is unchanged. Preview still does not write.
 
+### F-02B — Stale overlap explanations after reallocation
+
+`allocate_unique_review_amounts` previously **appended** related-plan and $0.00 overlap notes to `reason`. A later filter (for example before-care only) correctly reassigned October $132.50 and November $106.00 to the remaining rows, but those rows still said the amount was $0.00 because the weeks were already counted, and `related_plan_ids` could be empty while the reason still named another plan.
+
+Correction: each review row stores `review_base_reason` (the original business / gross-estimate warning). Every allocation rebuilds `reason`, `related_plan_ids`, and overlap notes from that base plus the **current** unique-week result:
+
+- Full overlap in this row set → $0.00 amount and the duplicate-week explanation.
+- Partial overlap → remaining unique weeks, with a remaining-weeks explanation (never a $0.00 explanation next to a positive amount).
+- No other plans in the current set → empty `related_plan_ids` and no related-plan sentence.
+- Legitimate $0 copay weeks that this row uniquely owns → $0.00 amount, original warning kept, no duplicate-week explanation.
+
+Unique-week totals stay **$238.50** review / **$40.00** eligible December net. Preview remains read-only.
+
 ---
 
 ## 2. Independent calculation results
@@ -380,9 +393,9 @@ Keep these **separate** from this preview-accuracy PR:
 
 ## 12. Files changed (implementation)
 
-- `portal/billing_services.py` — 4Cs preview discount; private-pay ratio; shared in-memory 4Cs week consumption across targets; review gross-estimate labeling; unique contract-week review allocation (`allocate_unique_review_amounts`)
+- `portal/billing_services.py` — 4Cs preview discount; private-pay ratio; shared in-memory 4Cs week consumption across targets; review gross-estimate labeling; unique contract-week review allocation (`allocate_unique_review_amounts`) that rebuilds allocation notes from `review_base_reason`
 - `portal/agency_weeks.py` — optional `exclude_week_ids` on child period selectors
-- `portal/billing_preview.py` — child-level week sharing into future estimates; gross-estimate labels and review totals; re-allocate unique review amounts after filter/before pagination
+- `portal/billing_preview.py` — child-level week sharing into future estimates; gross-estimate labels and review totals; re-allocate unique review amounts after filter/before pagination; preserve `review_base_reason`
 - `portal/billing_scheduler.py` — forwards shared preview week ids
 - `templates/portal/admin/member_billing.html` — review totals labeled as gross estimates, not amounts owed
 - `portal/tests/test_financial_accuracy.py` — independent scenarios, including overlapping monthly review
@@ -392,10 +405,11 @@ Keep these **separate** from this preview-accuracy PR:
 
 ---
 
-## 13. F-02 local verification (synthetic only)
+## 13. F-02 / F-02B local verification (synthetic only)
 
 - Overlapping monthly review class: 9 tests OK (includes the original $477.00 → $238.50 case).
-- SQLite full suite: **1194 tests, OK (2 skipped)**.
-- PostgreSQL targeted CI module list: **322 tests, OK**.
+- F-02B stale-reason class: 7 tests OK (filter/reallocate, reversed order, repeat, partial overlap, legitimate $0 copay, pagination, rendered HTML).
+- SQLite full suite: **1201 tests, OK (2 skipped)**.
+- PostgreSQL targeted CI module list: **329 tests, OK**.
 - Preview GET / dry-run snapshot: ledger, plans, `parent_posted`, billing runs, and scheduler locks unchanged.
 - Posted December ledger for the dual-monthly scholarship fixture remains **$40.00**; October/November review rows are not posted.

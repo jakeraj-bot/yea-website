@@ -2316,7 +2316,29 @@ def _review_weeks_payload(period):
     return payload
 
 
+_REVIEW_RELATED_NOTE_RE = re.compile(
+    r"(?:^|\s)Related billing plan\(s\) [\d, ]+ reference the same unposted contract weeks\."
+)
+_REVIEW_FULL_OVERLAP_NOTE = (
+    "Amount is $0.00 because these contract weeks are already "
+    "included in the Needs review total for another billing plan "
+    "on this member."
+)
+_REVIEW_PARTIAL_OVERLAP_NOTE = (
+    "This row includes only the remaining unique contract weeks; "
+    "overlapping weeks are already included in the Needs review total "
+    "for another billing plan on this member."
+)
+_REVIEW_ALLOCATION_NOTES = (_REVIEW_FULL_OVERLAP_NOTE, _REVIEW_PARTIAL_OVERLAP_NOTE)
+
+
 def _older_unposted_review_row(child, target, period):
+    reason = (
+        "Older unposted 4Cs month needs administrator review and was not "
+        "substituted for this scheduled charge. Amount shown is the gross "
+        "copay estimate — not a confirmed net family obligation. "
+        "Scholarship is not applied until this period is reviewed and posted."
+    )
     return _charge_result_row(
         **_identity_kwargs(child, target),
         family=child.family.name,
@@ -2331,13 +2353,32 @@ def _older_unposted_review_row(child, target, period):
         service_period=period.get("label") or "",
         description=period.get("label") or "",
         review_weeks=_review_weeks_payload(period),
-        reason=(
-            "Older unposted 4Cs month needs administrator review and was not "
-            "substituted for this scheduled charge. Amount shown is the gross "
-            "copay estimate — not a confirmed net family obligation. "
-            "Scholarship is not applied until this period is reviewed and posted."
-        ),
+        reason=reason,
+        review_base_reason=reason,
         posting_date="",
+    )
+
+
+def _strip_review_allocation_notes(reason):
+    text = reason or ""
+    text = _REVIEW_RELATED_NOTE_RE.sub("", text)
+    for note in _REVIEW_ALLOCATION_NOTES:
+        text = text.replace(note, "")
+    return " ".join(text.split())
+
+
+def _review_base_reason(row):
+    stored = (row.get("review_base_reason") or "").strip()
+    if stored:
+        return _strip_review_allocation_notes(stored)
+    return _strip_review_allocation_notes(row.get("reason") or "")
+
+
+def _related_review_plan_note(related_ids):
+    others = ", ".join(str(item) for item in related_ids)
+    return (
+        f"Related billing plan(s) {others} reference the same "
+        "unposted contract weeks."
     )
 
 
@@ -2347,6 +2388,7 @@ def allocate_unique_review_amounts(rows):
     Overlapping monthly 4Cs plans on the same child keep a detail row per
     plan so staff can see every related billing plan. Amounts use unique
     week ids in the current row set, not names, month labels, or cadence.
+    Allocation notes are rebuilt from review_base_reason on every call.
     Rows without review_weeks are left unchanged.
     """
     counted = set()
@@ -2394,26 +2436,16 @@ def allocate_unique_review_amounts(rows):
         plan_id = row.get("plan_id")
         related_ids = [item for item in sorted(related) if item != plan_id]
         row["related_plan_ids"] = related_ids
+        base = _review_base_reason(row)
+        row["review_base_reason"] = base
+        notes = []
         if related_ids:
-            others = ", ".join(str(item) for item in related_ids)
-            note = (
-                f"Related billing plan(s) {others} reference the same "
-                "unposted contract weeks."
-            )
-            if note not in (row.get("reason") or ""):
-                row["reason"] = " ".join(
-                    part for part in (row.get("reason") or "", note) if part
-                )
-        if weeks and not new_ids:
-            overlap_note = (
-                "Amount is $0.00 because these contract weeks are already "
-                "included in the Needs review total for another billing plan "
-                "on this member."
-            )
-            if overlap_note not in (row.get("reason") or ""):
-                row["reason"] = " ".join(
-                    part for part in (row.get("reason") or "", overlap_note) if part
-                )
+            notes.append(_related_review_plan_note(related_ids))
+        if overlap_ids and not new_ids:
+            notes.append(_REVIEW_FULL_OVERLAP_NOTE)
+        elif overlap_ids and new_ids:
+            notes.append(_REVIEW_PARTIAL_OVERLAP_NOTE)
+        row["reason"] = " ".join(part for part in (base, *notes) if part)
     return rows
 
 
@@ -2693,6 +2725,9 @@ def _charge_result_row(**kwargs):
         "duplicate": bool(kwargs.get("duplicate")),
         "status": kwargs.get("status") or "",
         "reason": kwargs.get("reason") or "",
+        "review_base_reason": kwargs.get("review_base_reason")
+        if kwargs.get("review_base_reason") is not None
+        else (kwargs.get("reason") or ""),
         "review_weeks": list(kwargs.get("review_weeks") or []),
         "related_plan_ids": list(kwargs.get("related_plan_ids") or []),
         "posting_date": (

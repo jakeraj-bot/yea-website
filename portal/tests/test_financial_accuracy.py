@@ -5,12 +5,15 @@ calendar Thursday counts, not by treating the production engine as truth.
 Synthetic records only.
 """
 
+import re
 from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from portal.admin_config import save_scholarship_fund
 from portal.agency_services import save_agency_member
@@ -53,8 +56,10 @@ from portal.models import (
     PortalLedgerEntry,
     PortalPayment,
     PortalScholarshipAssignment,
+    PortalStaffAccount,
     PortalUnit,
 )
+from portal.staff_auth import PORTAL_AUTH_SESSION_KEY
 from portal.parent_services import record_successful_payment
 from portal.processing_fees import calculate_card_processing_fee
 
@@ -1676,3 +1681,282 @@ class OverlappingMonthlyReviewTests(FinancialFixtureMixin, TestCase):
         posted_net = sum((entry.amount for entry in created), Decimal("0.00"))
         self.assertEqual(posted_net, Decimal("40.00"))
         self.assertFalse(any("October" in (entry.description or "") for entry in created))
+
+
+STALE_ZERO_NOTE = "amount is $0.00 because"
+
+
+def _review_reason_agrees_with_amount(row):
+    reason = (row.get("reason") or "").lower()
+    amount = Decimal(row.get("amount") or "0")
+    if amount > 0 and STALE_ZERO_NOTE in reason:
+        return False
+    return True
+
+
+def _sample_overlapping_review_rows(base_reason=None):
+    base_reason = base_reason or (
+        "Older unposted 4Cs month needs administrator review and was not "
+        "substituted for this scheduled charge. Amount shown is the gross "
+        "copay estimate — not a confirmed net family obligation. "
+        "Scholarship is not applied until this period is reviewed and posted."
+    )
+    return [
+        {
+            "status": "review",
+            "plan_id": 1,
+            "amount": "132.50",
+            "reason": base_reason,
+            "review_base_reason": base_reason,
+            "review_weeks": [{"id": 11, "amount": "132.50"}],
+        },
+        {
+            "status": "review",
+            "plan_id": 1,
+            "amount": "106.00",
+            "reason": base_reason,
+            "review_base_reason": base_reason,
+            "review_weeks": [{"id": 12, "amount": "106.00"}],
+        },
+        {
+            "status": "review",
+            "plan_id": 2,
+            "amount": "132.50",
+            "reason": base_reason,
+            "review_base_reason": base_reason,
+            "review_weeks": [{"id": 11, "amount": "132.50"}],
+        },
+        {
+            "status": "review",
+            "plan_id": 2,
+            "amount": "106.00",
+            "reason": base_reason,
+            "review_base_reason": base_reason,
+            "review_weeks": [{"id": 12, "amount": "106.00"}],
+        },
+    ]
+
+
+@override_settings(PORTAL_PREVIEW_MODE=False)
+class StaleReviewAllocationReasonTests(FinancialFixtureMixin, TestCase):
+    """F-02B: reallocation must rebuild overlap explanations, not append them."""
+
+    preview_day = date(2026, 11, 30)
+
+    def setUp(self):
+        _start_program()
+        self.unit = self._unit()
+        self.fund = save_scholarship_fund({"name": "YEA General Scholarship"})
+
+    def _login_admin(self):
+        User = get_user_model()
+        admin = User.objects.create_user(username="staff:yeaadmin", password="AdminPass123")
+        PortalStaffAccount.objects.create(
+            user=admin,
+            unit=self.unit,
+            display_name="Portal Admin",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=True,
+        )
+        self.client.force_login(admin)
+        session = self.client.session
+        session[PORTAL_AUTH_SESSION_KEY] = "admin"
+        session.save()
+        return admin
+
+    def test_filter_reallocates_without_stale_zero_dollar_explanation(self):
+        rows = _sample_overlapping_review_rows()
+        allocate_unique_review_amounts(rows)
+        self.assertEqual(rows[0]["amount"], "132.50")
+        self.assertEqual(rows[1]["amount"], "106.00")
+        self.assertEqual(rows[2]["amount"], "0.00")
+        self.assertEqual(rows[3]["amount"], "0.00")
+        self.assertIn(STALE_ZERO_NOTE, (rows[2]["reason"] or "").lower())
+        filtered = [dict(rows[2]), dict(rows[3])]
+        allocate_unique_review_amounts(filtered)
+        self.assertEqual(filtered[0]["amount"], "132.50")
+        self.assertEqual(filtered[1]["amount"], "106.00")
+        self.assertTrue(all(_review_reason_agrees_with_amount(row) for row in filtered), filtered)
+        self.assertEqual(filtered[0]["related_plan_ids"], [])
+        self.assertEqual(filtered[1]["related_plan_ids"], [])
+        self.assertFalse(
+            any("related billing plan" in (row.get("reason") or "").lower() for row in filtered)
+        )
+        self.assertTrue(
+            all("not a confirmed net family obligation" in (row.get("reason") or "").lower() for row in filtered)
+        )
+
+    def test_repeated_allocation_does_not_accumulate_explanations(self):
+        rows = _sample_overlapping_review_rows()
+        allocate_unique_review_amounts(rows)
+        first = [(row["amount"], row["reason"], list(row.get("related_plan_ids") or [])) for row in rows]
+        allocate_unique_review_amounts(rows)
+        allocate_unique_review_amounts(rows)
+        second = [(row["amount"], row["reason"], list(row.get("related_plan_ids") or [])) for row in rows]
+        self.assertEqual(first, second)
+        self.assertEqual(
+            sum((Decimal(row["amount"]) for row in rows), Decimal("0.00")),
+            Decimal("238.50"),
+        )
+
+    def test_reversed_plan_order_still_unique_counts_and_rebuilds_reasons(self):
+        rows = list(reversed(_sample_overlapping_review_rows()))
+        allocate_unique_review_amounts(rows)
+        self.assertEqual(
+            sum((Decimal(row["amount"]) for row in rows), Decimal("0.00")),
+            Decimal("238.50"),
+        )
+        for row in rows:
+            self.assertTrue(_review_reason_agrees_with_amount(row), row)
+            if Decimal(row["amount"]) > 0:
+                self.assertIn("not a confirmed net family obligation", (row["reason"] or "").lower())
+            else:
+                self.assertIn(STALE_ZERO_NOTE, (row["reason"] or "").lower())
+
+    def test_partial_overlap_explains_remaining_weeks_not_a_zero_amount(self):
+        base = "Gross copay estimate — not a confirmed net family obligation."
+        rows = [
+            {
+                "status": "review",
+                "plan_id": 1,
+                "amount": "79.50",
+                "reason": base,
+                "review_base_reason": base,
+                "review_weeks": [
+                    {"id": 11, "amount": "26.50"},
+                    {"id": 12, "amount": "26.50"},
+                    {"id": 13, "amount": "26.50"},
+                ],
+            },
+            {
+                "status": "review",
+                "plan_id": 2,
+                "amount": "53.00",
+                "reason": base,
+                "review_base_reason": base,
+                "review_weeks": [
+                    {"id": 13, "amount": "26.50"},
+                    {"id": 14, "amount": "26.50"},
+                ],
+            },
+        ]
+        allocate_unique_review_amounts(rows)
+        self.assertEqual(rows[0]["amount"], "79.50")
+        self.assertEqual(rows[1]["amount"], "26.50")
+        self.assertNotIn(STALE_ZERO_NOTE, (rows[1]["reason"] or "").lower())
+        self.assertIn("remaining unique", (rows[1]["reason"] or "").lower())
+        self.assertEqual(rows[1]["related_plan_ids"], [1])
+        self.assertIn("related billing plan", (rows[1]["reason"] or "").lower())
+        self.assertIn("not a confirmed net family obligation", (rows[1]["reason"] or "").lower())
+
+    def test_legitimate_zero_copay_is_not_described_as_duplicate_weeks(self):
+        base = "Gross copay estimate — not a confirmed net family obligation."
+        rows = [
+            {
+                "status": "review",
+                "plan_id": 1,
+                "amount": "0.00",
+                "reason": base,
+                "review_base_reason": base,
+                "review_weeks": [{"id": 31, "amount": "0.00"}],
+            }
+        ]
+        allocate_unique_review_amounts(rows)
+        self.assertEqual(rows[0]["amount"], "0.00")
+        self.assertNotIn(STALE_ZERO_NOTE, (rows[0]["reason"] or "").lower())
+        self.assertNotIn("already included", (rows[0]["reason"] or "").lower())
+        self.assertIn("not a confirmed net family obligation", (rows[0]["reason"] or "").lower())
+
+    def test_before_and_after_care_filters_rebuild_related_plans_and_totals(self):
+        child, primary, extra = OverlappingMonthlyReviewTests._monthly_4cs_child(
+            self, "f02b", "Nora Dual"
+        )
+        full = build_recurring_billing_preview(today=self.preview_day, mode="command")
+        self.assertEqual(Decimal(full["totals"]["review_amount"]), Decimal("238.50"))
+        self.assertEqual(Decimal(full["totals"]["posting_amount"]), Decimal("40.00"))
+        for row in full["rows"]:
+            if row.get("status") == "review":
+                self.assertTrue(_review_reason_agrees_with_amount(row), row)
+
+        before = build_recurring_billing_preview(
+            today=self.preview_day,
+            mode="command",
+            filters={"program": "before_care"},
+        )
+        after = build_recurring_billing_preview(
+            today=self.preview_day,
+            mode="command",
+            filters={"program": "after_school"},
+        )
+        for page, plan in ((before, extra), (after, primary)):
+            review = [row for row in page["rows"] if row.get("status") == "review"]
+            self.assertEqual(Decimal(page["totals"]["review_amount"]), Decimal("238.50"))
+            self.assertEqual(
+                {Decimal(row["amount"]) for row in review},
+                {Decimal("132.50"), Decimal("106.00")},
+            )
+            self.assertTrue(all(row.get("plan_id") == plan.pk for row in review))
+            self.assertTrue(all(not row.get("related_plan_ids") for row in review), review)
+            self.assertTrue(all(_review_reason_agrees_with_amount(row) for row in review), review)
+            self.assertFalse(
+                any("related billing plan" in (row.get("reason") or "").lower() for row in review)
+            )
+
+        pages = []
+        page_no = 1
+        while True:
+            paged = build_recurring_billing_preview(
+                today=self.preview_day, mode="command", page=page_no, page_size=1
+            )
+            self.assertEqual(Decimal(paged["totals"]["review_amount"]), Decimal("238.50"))
+            self.assertEqual(Decimal(paged["totals"]["posting_amount"]), Decimal("40.00"))
+            pages.extend(paged["rows"])
+            if not paged["page"]["has_next"]:
+                break
+            page_no += 1
+            self.assertLess(page_no, 20)
+        self.assertEqual(len(pages), full["filtered_count"])
+        for row in pages:
+            if row.get("status") == "review":
+                self.assertTrue(_review_reason_agrees_with_amount(row), row)
+
+    def test_rendered_html_amounts_and_reasons_agree(self):
+        self._login_admin()
+        OverlappingMonthlyReviewTests._monthly_4cs_child(self, "html-rev", "Nora Dual")
+        url = reverse("portal_admin_page", kwargs={"page": "member-billing"})
+        with patch("portal.billing_preview.timezone.localdate", return_value=self.preview_day):
+            full = self.client.get(url, {"recurring": "1", "rb_mode": "command"})
+            before = self.client.get(
+                url, {"recurring": "1", "rb_mode": "command", "rb_program": "before_care"}
+            )
+            after = self.client.get(
+                url, {"recurring": "1", "rb_mode": "command", "rb_program": "after_school"}
+            )
+        self.assertEqual(full.status_code, 200)
+        full_html = full.content.decode()
+        self.assertIn("$238.50", full_html)
+        self.assertIn("$40.00", full_html)
+        after_html = after.content.decode()
+        self.assertIn("$238.50", after_html)
+        self.assertIn("$40.00", after_html)
+        before_html = before.content.decode()
+        self.assertIn("$238.50", before_html)
+        self.assertIn("$132.50", before_html)
+        self.assertIn("$106.00", before_html)
+        for html in (full_html, before_html, after_html):
+            self.assertIn("not a confirmed net family obligation", html.lower())
+            for block in re.findall(
+                r'<tr class="portal-rb-row portal-rb-row--review[^"]*">(.*?)</tr>',
+                html,
+                flags=re.S,
+            ):
+                amounts = re.findall(r"\$(\d+\.\d{2})", block)
+                reason = " ".join(
+                    re.findall(r'class="form-note">(.*?)</p>', block, flags=re.S)
+                ).lower()
+                self.assertTrue(amounts, block)
+                proposed = Decimal(amounts[-1])
+                if proposed > 0:
+                    self.assertNotIn(STALE_ZERO_NOTE, reason, block)
+                    self.assertIn("not a confirmed net family obligation", reason)

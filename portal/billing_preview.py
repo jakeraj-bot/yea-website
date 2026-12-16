@@ -266,10 +266,18 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
                     original = _money_text(copay)
     if not row.get("copay") and plan is not None and child is not None and plan_uses_4cs_copay(child, plan):
         row["copay"] = row.get("amount") or original
+    def _append_base_note(note):
+        if note in (row.get("reason") or ""):
+            return
+        row["reason"] = " ".join(part for part in (row.get("reason") or "", note) if part)
+        base = row.get("review_base_reason")
+        if base is None or base == "":
+            row["review_base_reason"] = row.get("reason") or ""
+        elif note not in base:
+            row["review_base_reason"] = " ".join(part for part in (base, note) if part)
+
     if due_kind == "future":
-        estimate_note = "Future estimate — amount may change before the scheduled posting date."
-        if estimate_note not in (row.get("reason") or ""):
-            row["reason"] = " ".join(part for part in (row.get("reason") or "", estimate_note) if part)
+        _append_base_note("Future estimate — amount may change before the scheduled posting date.")
     net = _net_amount(row)
     cadence = cadence_key(row.get("cadence") or row.get("plan") or "")
     status = row.get("status") or ""
@@ -283,9 +291,7 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
             "Scholarship is not applied until this period is reviewed and posted."
         )
         if "not a confirmed net family obligation" not in (row.get("reason") or ""):
-            row["reason"] = " ".join(
-                part for part in (row.get("reason") or "", estimate_note) if part
-            )
+            _append_base_note(estimate_note)
         amount_kind = "gross_estimate"
     row.update(
         {
@@ -321,6 +327,7 @@ def _enrich_item(item, *, child=None, plan=None, due_kind="due", today=None):
             "is_gross_estimate": is_gross_estimate,
             "final_amount": f"{net:.2f}",
             "review_weeks": list(row.get("review_weeks") or []),
+            "review_base_reason": row.get("review_base_reason") or "",
             "related_plan_ids": list(row.get("related_plan_ids") or []),
             "program_key": program_key or infer_program_key(row.get("program") or ""),
             "program_label": row.get("program") or program_label(program_key) or "—",
