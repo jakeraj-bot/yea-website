@@ -16,6 +16,7 @@ from .live_services import (
     create_incident_live,
     create_message_thread_live,
     create_support_ticket_live,
+    parent_may_access_support_ticket,
     reply_support_ticket_live,
     save_announcement_live,
     save_newsletter_live,
@@ -139,10 +140,7 @@ def _support_ticket_for_actor(ticket_id, actor):
     if not ticket or not actor:
         return None
     if actor["kind"] == "parent":
-        family = actor["parent"].family
-        if ticket.family_id == family.pk:
-            return ticket
-        if ticket.from_area == "parent" and ticket.preview_family_slug == family.slug:
+        if parent_may_access_support_ticket(ticket, actor["parent"].family):
             return ticket
         return None
     if actor["kind"] == "admin":

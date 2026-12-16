@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .attendance_service import format_time_display, get_unit
@@ -183,6 +184,19 @@ def support_message_to_dict(message):
     }
 
 
+def parent_may_access_support_ticket(ticket, family):
+    """Parent Portal ownership: verified household FK wins over legacy slug."""
+    if not ticket or not family:
+        return False
+    if ticket.family_id:
+        return ticket.family_id == family.pk
+    return (
+        ticket.from_area == "parent"
+        and bool(ticket.preview_family_slug)
+        and ticket.preview_family_slug == family.slug
+    )
+
+
 def get_support_tickets_live(for_area, preview_family=None):
     unit = get_unit()
     if not unit:
@@ -191,7 +205,14 @@ def get_support_tickets_live(for_area, preview_family=None):
     if for_area == "admin":
         tickets = qs
     elif for_area == "parent":
-        tickets = qs.filter(from_area="parent", preview_family_slug=preview_family or "")
+        family = PortalFamily.objects.filter(unit=unit, slug=preview_family or "").first()
+        if not family:
+            tickets = qs.none()
+        else:
+            tickets = qs.filter(from_area="parent").filter(
+                Q(family_id=family.pk)
+                | Q(family__isnull=True, preview_family_slug=family.slug)
+            )
     else:
         tickets = qs.filter(from_area="staff")
     return [support_ticket_to_dict(t) for t in tickets]

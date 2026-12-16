@@ -28,9 +28,11 @@ Passing automated tests is not a complete portal security sign-off.
 - Create, reply, and team-message POSTs require a trusted session actor (`admin`, `staff`, or `parent`).
 - Author name, role, area, household, and school site come from the signed-in account, not POST fields.
 - Parents may only create tickets for their household and reply to their household tickets.
+- Parent reply authorization uses the verified household FK as the authority when it is set. A matching `preview_family_slug` cannot grant access to a ticket owned by a different family. Historical tickets with a null `family_id` remain accessible only when they originated from Parent Portal and the legacy slug independently matches the signed-in household.
 - Staff may reply only to tickets/threads on accessible school sites. Admins may reply to any ticket.
 - Parents cannot send team messages.
 - Inactive staff accounts cannot open a staff session for these writes.
+- Unauthorized create/reply POSTs leave tickets and messages unchanged.
 
 **Source files:** `portal/views_actions.py`, `portal/staff_auth.py`, `portal/live_services.py`
 
@@ -38,7 +40,7 @@ Passing automated tests is not a complete portal security sign-off.
 
 **Compatibility:** Staff still send site-scoped team messages. Admins still reply across sites. Parent household tickets still work.
 
-**Remaining:** Inbox GET listing still filters by the current session unit (`get_unit()`), not every accessible unit. Write authorization is the P2 correction.
+**Remaining:** Inbox GET listing still filters by the current session unit (`get_unit()`), not every accessible unit. Parent rows now use the same household-ownership rule as writes (`family_id` authoritative; legacy slug only when the FK is null).
 
 ---
 
@@ -200,7 +202,7 @@ Passing automated tests is not a complete portal security sign-off.
 - **P7:** Unified internal login and portal redesign.
 - **P8/P9:** Task Center and approval engine.
 - **P17:** Passkeys, authenticator apps, recovery codes, trusted devices. No paid SMS.
-- **S1 GET inbox:** Listing still uses the current session unit.
+- **S1 GET inbox:** Listing still uses the current session unit, not every accessible unit. Parent rows now apply the same household-ownership rule as writes.
 - **Login cache:** Process-local cache does not coordinate across dynos unless a shared cache is configured (pre-existing).
 - **Cash payment flag:** Routine cash/check recording is still allowed to staff who can open billing; a dedicated payment-execute permission is a later-phase item (P2.2 / P6 / owner policy).
 
@@ -217,11 +219,70 @@ python manage.py test  # full sqlite suite
 
 PostgreSQL: no local Postgres service was available in this environment. CI `test-postgres` includes `portal.tests.test_p2_security_remediation` (additive module name on the existing job). GitHub Actions results are recorded on the pull request.
 
-P2 module: **57 tests, 57 OK**. Existing `LoginLockoutTests` still passes.
+P2 module after household-ownership tests: **61 tests, 61 OK** (57 original plus 4 ownership regressions). Existing `LoginLockoutTests`: **1 test, 1 OK**. No existing tests were deleted, skipped, or weakened. Security middleware was not disabled.
 
-Full sqlite suite: **1201 tests, 1199 OK, 2 skipped, 0 failed**. The skipped tests are pre-existing PostgreSQL-only rollback-compat checks (`test_ai_rollback_compat`, `test_billing_rollback_compat`) that call `skipTest` on SQLite. They run in CI `test-postgres`.
+Latest local full sqlite suite: **1205 tests, 1203 OK, 2 skipped, 0 failed**. The skipped tests are pre-existing PostgreSQL-only rollback-compat checks (`test_ai_rollback_compat`, `test_billing_rollback_compat`) that call `skipTest` on SQLite. They run in CI `test-postgres`.
 
-No existing tests were deleted, skipped, or weakened. Security middleware was not disabled.
+Earlier implementation commit (`c0f874d`) full sqlite suite: **1201 tests, 1199 OK, 2 skipped** (four ownership tests had not been added yet).
+
+---
+
+## Independent review follow-up
+
+### 1. GitHub Actions on `496be18258ef48937d8f210675a6ce0cb4c2c975`
+
+Empty documentation retrigger of implementation commit `c0f874d257607f104ae0f7d0baf215f5ed7ba2ca`. All four jobs succeeded.
+
+| Trigger | Job | Conclusion | Run / job |
+| --- | --- | --- | --- |
+| `push` | `test` (sqlite) | success | [49826341744 / 153522238552](https://github.com/jakeraj-bot/yea-website/actions/runs/49826341744/job/153522238552) |
+| `push` | `test-postgres` | success | [49826341744 / 153522238951](https://github.com/jakeraj-bot/yea-website/actions/runs/49826341744/job/153522238951) |
+| `pull_request` | `test` (sqlite) | success | [49826358455 / 153522299378](https://github.com/jakeraj-bot/yea-website/actions/runs/49826358455/job/153522299378) |
+| `pull_request` | `test-postgres` | success | [49826358455 / 153522298513](https://github.com/jakeraj-bot/yea-website/actions/runs/49826358455/job/153522298513) |
+
+### 2. Previous AI concurrency failure (not weakened)
+
+Failed once on the PR sqlite job for implementation commit `c0f874d`, job [153386209598](https://github.com/jakeraj-bot/yea-website/actions/runs/49784924891/job/153386209598), test `portal.tests.test_ai_assistant.AIAssistantConcurrencyTests.test_simultaneous_submit_respects_open_idempotency`.
+
+Evidence that this is a pre-existing SQLite `TransactionTestCase` + thread flake, not a P2 authorization defect:
+
+- This PR does not modify `portal/tests/test_ai_assistant.py`, `portal/ai_assistant.py`, or `portal/tests/thread_db.py`.
+- The same SHA’s push sqlite job and both postgres jobs passed. `origin/main` later passed the same test.
+- Local repeats of that single test passed 3/3 on this branch.
+- The assertion was `self.assertTrue(rows)` with `rows=[]`. Both worker threads call `submit_ai_request` with the same idempotency key. The helper retries `IntegrityError` eight times inside `transaction.atomic()`. On SQLite, concurrent writes more often raise `OperationalError` (database is locked). Those exceptions are not retried, so both workers can fail, no row is committed, and the test sees an empty list. PostgreSQL row locks make the same path stable, which matches the passing `test-postgres` jobs.
+- The test was not skipped, marked expected-failure, retried in-process, or otherwise weakened. CI was not retriggered again solely to obtain a green result after this review. The earlier empty commit `496be18` had already confirmed the suite on this SHA. Later pushes are for the household-ownership correction, not a flake rerun.
+
+### 3. Parent Portal support-ticket ownership
+
+`_support_ticket_for_actor` previously allowed a parent through if **either** `ticket.family_id` matched **or** `preview_family_slug` matched. A ticket owned by household A with a leftover slug for household B could be opened by parent B.
+
+Current rule:
+
+1. If `ticket.family_id` is set, only that household may reply.
+2. If `ticket.family_id` is null, a parent-originated ticket is accessible only when `preview_family_slug` independently equals the signed-in family's slug.
+3. Missing FK and missing/blank slug denies access. Unauthorized POSTs create no `SupportMessage` and do not rewrite the ticket.
+
+Synthetic cases in `SupportCommunicationTests`: verified household (FK matches, stale slug); conflicting FK vs slug (denied for the slug household, allowed for the FK household); missing ownership; historical null-FK slug match, plus a null-FK other-household deny.
+
+### 4. PR #166 / PR #167 PostgreSQL CI command
+
+Both PRs edit the same `test-postgres` `run:` line in `.github/workflows/ci.yml`. Neither branch was merged, and PR #166 was not modified.
+
+This PR’s command (security addition in **bold**):
+
+```text
+python manage.py test portal.tests.test_ai_assistant portal.tests.test_portal_security portal.tests.test_p2_security_remediation portal.tests.test_ai_rollback_compat portal.tests.test_billing_week_month_readonly portal.tests.test_billing_ops_readonly portal.tests.test_four_cs_agency_billing portal.tests.test_charge_descriptions_and_calendar_weeks portal.tests.test_four_cs_contract_sync portal.tests.test_ledger_description_corrections portal.tests.test_billing_plan_dispatch portal.tests.test_billing_scheduler_safeguards portal.tests.test_billing_rollback_compat portal.tests.test_recurring_billing_preview --verbosity=2 --keepdb
+```
+
+PR #166’s command adds `portal.tests.test_financial_accuracy` (and also names `portal.tests.test_recurring_billing_preview`, already on main / this branch). It does not include `portal.tests.test_p2_security_remediation`.
+
+**Required union when the branches are integrated** (do not drop either set):
+
+```text
+python manage.py test portal.tests.test_ai_assistant portal.tests.test_portal_security portal.tests.test_p2_security_remediation portal.tests.test_ai_rollback_compat portal.tests.test_billing_week_month_readonly portal.tests.test_billing_ops_readonly portal.tests.test_four_cs_agency_billing portal.tests.test_charge_descriptions_and_calendar_weeks portal.tests.test_four_cs_contract_sync portal.tests.test_ledger_description_corrections portal.tests.test_billing_plan_dispatch portal.tests.test_billing_scheduler_safeguards portal.tests.test_billing_rollback_compat portal.tests.test_recurring_billing_preview portal.tests.test_financial_accuracy --verbosity=2 --keepdb
+```
+
+`test_financial_accuracy` is not added on this branch because that module exists only on PR #166. Adding the name here would fail CI until #166 lands. A comment in `.github/workflows/ci.yml` records the same union.
 
 ---
 
@@ -237,7 +298,7 @@ Automatic billing remains disabled (`PORTAL_BILLING_SCHEDULER` default off). Thi
 
 - **PR #165:** Documentation and architecture only. Read, not merged. No overlapping application code.
 - **PR #166:** Financial accuracy. This PR does not modify `portal/billing_preview.py`, `portal/billing_services.py`, `portal/agency_weeks.py`, `portal/billing_scheduler.py`, financial regression tests, or billing templates.
-- **Shared file:** `.github/workflows/ci.yml` — this PR adds `portal.tests.test_p2_security_remediation` to the postgres job module list so P2 authorization tests run on PostgreSQL. PR #166 also edits that same command line to add financial modules. Merge both lists; do not drop either set of modules.
+- **Shared file:** `.github/workflows/ci.yml` — this PR adds `portal.tests.test_p2_security_remediation` to the postgres job module list so P2 authorization tests run on PostgreSQL. PR #166 also edits that same command line to add `portal.tests.test_financial_accuracy`. Keep the union documented in the Independent review follow-up section. Do not drop either module set. This PR does not modify PR #166.
 
 ---
 

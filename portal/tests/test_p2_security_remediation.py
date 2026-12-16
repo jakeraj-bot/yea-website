@@ -14,6 +14,7 @@ from django.urls import reverse
 
 from portal.billing_services import post_charge
 from portal.deploy_safety import assert_preview_configuration_safe, preview_bypass_forbidden
+from portal.live_services import parent_may_access_support_ticket
 from portal.models import (
     PortalAccountBalancePaidMark,
     PortalAgencyContractWeek,
@@ -227,6 +228,128 @@ class SupportCommunicationTests(P2FixtureMixin, TestCase):
         message = SupportMessage.objects.get(ticket=ticket)
         self.assertFalse(message.is_admin)
         self.assertNotEqual(message.author, "YEA Support")
+
+    def test_parent_reply_authorized_for_verified_household(self):
+        """Correct household ownership: family FK matches even if the legacy slug disagrees."""
+        ticket = SupportTicket.objects.create(
+            ticket_id="tkt-own-fk-stale-slug",
+            from_area="parent",
+            family=self.family_18,
+            from_name=self.family_18.name,
+            unit=self.school_18,
+            subject="Help",
+            category="other",
+            preview_family_slug=self.family_26.slug,
+        )
+        self.assertTrue(parent_may_access_support_ticket(ticket, self.family_18))
+        self.assertFalse(parent_may_access_support_ticket(ticket, self.family_26))
+        self._parent_login(self.parent_18)
+        response = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket.ticket_id, "body": "Still mine"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(SupportMessage.objects.filter(ticket=ticket).exists())
+
+    def test_parent_cannot_reply_when_family_fk_conflicts_with_legacy_slug(self):
+        """Verified household FK wins when it disagrees with preview_family_slug."""
+        ticket = SupportTicket.objects.create(
+            ticket_id="tkt-conflict-fk-slug",
+            from_area="parent",
+            family=self.family_26,
+            from_name=self.family_26.name,
+            unit=self.school_26,
+            subject="Help",
+            category="other",
+            preview_family_slug=self.family_18.slug,
+        )
+        self.assertFalse(parent_may_access_support_ticket(ticket, self.family_18))
+        self.assertTrue(parent_may_access_support_ticket(ticket, self.family_26))
+        self._parent_login(self.parent_18)
+        response = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket.ticket_id, "body": "Peek via slug"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(SupportMessage.objects.filter(ticket=ticket).exists())
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.family_id, self.family_26.pk)
+        self.assertEqual(SupportMessage.objects.count(), 0)
+
+        self._parent_login(self.parent_26)
+        owned = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket.ticket_id, "body": "Actual household"},
+        )
+        self.assertEqual(owned.status_code, 302)
+        self.assertTrue(SupportMessage.objects.filter(ticket=ticket).exists())
+
+    def test_parent_cannot_reply_when_ownership_information_missing(self):
+        ticket = SupportTicket.objects.create(
+            ticket_id="tkt-missing-ownership",
+            from_area="parent",
+            family=None,
+            from_name="Unknown",
+            unit=self.school_18,
+            subject="Help",
+            category="other",
+            preview_family_slug="",
+        )
+        self.assertFalse(parent_may_access_support_ticket(ticket, self.family_18))
+        self.assertFalse(parent_may_access_support_ticket(ticket, self.family_26))
+        self._parent_login(self.parent_18)
+        response = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket.ticket_id, "body": "Guess"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(SupportMessage.objects.filter(ticket=ticket).exists())
+        ticket.refresh_from_db()
+        self.assertIsNone(ticket.family_id)
+        self.assertEqual(ticket.preview_family_slug, "")
+        self.assertEqual(ticket.subject, "Help")
+        self.assertEqual(ticket.status, "Open")
+
+    def test_parent_can_reply_to_historical_ticket_with_independent_slug(self):
+        """Null family FK remains accessible when the parent-originated slug matches."""
+        ticket = SupportTicket.objects.create(
+            ticket_id="tkt-historical-slug",
+            from_area="parent",
+            family=None,
+            from_name=self.family_18.name,
+            unit=self.school_18,
+            subject="Help",
+            category="other",
+            preview_family_slug=self.family_18.slug,
+        )
+        self.assertTrue(parent_may_access_support_ticket(ticket, self.family_18))
+        self.assertFalse(parent_may_access_support_ticket(ticket, self.family_26))
+        self._parent_login(self.parent_18)
+        response = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": ticket.ticket_id, "body": "Following up"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(SupportMessage.objects.filter(ticket=ticket).exists())
+
+        other_ticket = SupportTicket.objects.create(
+            ticket_id="tkt-historical-other-slug",
+            from_area="parent",
+            family=None,
+            from_name=self.family_26.name,
+            unit=self.school_26,
+            subject="Help",
+            category="other",
+            preview_family_slug=self.family_26.slug,
+        )
+        self.assertFalse(parent_may_access_support_ticket(other_ticket, self.family_18))
+        self.assertTrue(parent_may_access_support_ticket(other_ticket, self.family_26))
+        denied = self.client.post(
+            reverse("portal_support_ticket_reply"),
+            {"ticket_id": other_ticket.ticket_id, "body": "Not mine"},
+        )
+        self.assertEqual(denied.status_code, 302)
+        self.assertFalse(SupportMessage.objects.filter(ticket=other_ticket).exists())
 
     def test_staff_can_create_and_cannot_impersonate_admin(self):
         _login(self.client, self.staff_18, "staff", "school-18")
