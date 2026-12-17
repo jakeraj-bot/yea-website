@@ -55,8 +55,16 @@ def _parse_decimal(value, default="0"):
         return Decimal(default)
 
 
-def ensure_admin_config_minimal():
-    """Org-wide defaults only — no demo units, families, agencies, or scholarships."""
+def ensure_admin_config_minimal(*, force=False):
+    """Org-wide defaults only — no demo units, families, agencies, or scholarships.
+
+    Routine production request paths must not recreate intentionally removed
+    configuration. Pass force=True from explicit initial-setup commands only.
+    """
+    from .deploy_safety import production_runtime_auto_seed_forbidden
+
+    if production_runtime_auto_seed_forbidden() and not force:
+        return
     for rule in FEE_RULES:
         PortalFeeRule.objects.get_or_create(
             key=rule["key"],
@@ -129,9 +137,9 @@ def ensure_admin_config_minimal():
     ensure_email_templates()
 
 
-def ensure_admin_config_seeded():
+def ensure_admin_config_seeded(*, force=False):
     """Org defaults for admin pages — no demo units, families, or agencies."""
-    ensure_admin_config_minimal()
+    ensure_admin_config_minimal(force=force)
 
 
 def ensure_demo_admin_content():

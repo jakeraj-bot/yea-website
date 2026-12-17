@@ -5049,6 +5049,9 @@ def admin_page(request, page):
             persist=not request_is_ai_account(request),
         )
     if page == "member-billing":
+        from .ai_assistant import request_is_ai_account
+
+        context["show_post_due_charges"] = not request_is_ai_account(request)
         unit_slug = request.GET.get("unit", "")
         charge_mode = request.GET.get("mode", "weekly_tuition")
         billing_filter = request.GET.get("billing_type", "")

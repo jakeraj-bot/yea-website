@@ -759,8 +759,13 @@ class DeploySafetyTests(TestCase):
         self.assertNotIn("migrate_portal_usernames", text)
         self.assertNotIn("PORTAL_CLEAR_MEMBERS", text)
         self.assertNotIn("PORTAL_MIGRATE_USERNAMES", text)
-        self.assertIn("--if-missing", text)
-        self.assertIn("--skip-if-missing", text)
+        executable = "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+        self.assertNotIn("bootstrap_portal", executable)
+        self.assertNotIn("create_portal_admin", executable)
+        self.assertNotIn("create_website_admin", executable)
+        self.assertNotIn("ensure_django_superuser", executable)
+        self.assertIn("collectstatic", text)
+        self.assertIn("migrate --no-input", text)
 
     def test_migrate_portal_usernames_refuses_production(self):
         with override_settings(

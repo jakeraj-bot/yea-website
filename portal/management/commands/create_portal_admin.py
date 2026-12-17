@@ -26,6 +26,14 @@ class Command(BaseCommand):
                 "convert another account, or reactivate a disabled administrator."
             ),
         )
+        parser.add_argument(
+            "--confirm-initial-setup",
+            action="store_true",
+            help=(
+                "Required on the production site before creating a placeholder school "
+                "location. Routine deploys must not create units."
+            ),
+        )
 
     def handle(self, *args, **options):
         login_name = options["username"].strip()
@@ -65,6 +73,14 @@ class Command(BaseCommand):
         if not unit:
             unit = PortalUnit.objects.filter(is_active=True).order_by("id").first()
         if not unit:
+            from portal.deploy_safety import live_production_site
+
+            if live_production_site() and not options["confirm_initial_setup"]:
+                raise CommandError(
+                    "Refusing to create a placeholder school location on the production site. "
+                    "Initial setup must pass --confirm-initial-setup; routine deploys must not "
+                    "create units."
+                )
             unit = PortalUnit.objects.create(
                 slug="main-location",
                 name=options["unit_name"],
