@@ -134,7 +134,7 @@ class Command(BaseCommand):
         seed_partial_live_data(unit, program)
         from portal.admin_config import ensure_admin_config_seeded, ensure_demo_admin_content
 
-        ensure_admin_config_seeded()
+        ensure_admin_config_seeded(force=True)
         ensure_demo_admin_content()
         _seed_agency_profiles(unit)
         from portal.parent_services import seed_dropin_profiles

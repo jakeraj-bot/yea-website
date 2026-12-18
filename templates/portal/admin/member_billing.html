@@ -388,11 +388,13 @@
 
     <div class="portal-panel card" id="scheduled-charges">
       <h2>Scheduled automatic charges</h2>
-      <p class="form-note">Configured child plans and their next charge dates. This list is not the dry-run above. Post due charges writes ledger entries and advances next dates — confirm before you use it. Opening this page does not post charges.</p>
+      <p class="form-note">Configured child plans and their next charge dates. This list is not the dry-run above.{% if show_post_due_charges %} Post due charges writes ledger entries and advances next dates — confirm before you use it.{% endif %} Opening this page does not post charges.</p>
+      {% if show_post_due_charges %}
       <form method="post" action="{% if portal_live %}{% url 'portal_admin_post_due_plan_charges' %}{% else %}#{% endif %}" class="portal-post-due-form" style="margin:0 0 1rem;" onsubmit="return confirm('Post all due recurring charges now? This is not a preview. It writes ledger entries, updates next charge dates, and records a billing run. Continue only after you have reviewed the recurring billing preview.');">
         {% if portal_live %}{% csrf_token %}{% endif %}
         <button type="submit" class="btn btn-primary"{% if not portal_live %} disabled{% endif %}>Post due charges</button>
       </form>
+      {% endif %}
       <div class="portal-table-wrap">
         <table class="portal-table portal-table--compact">
           <thead>

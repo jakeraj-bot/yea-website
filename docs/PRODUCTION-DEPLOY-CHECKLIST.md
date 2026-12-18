@@ -11,7 +11,7 @@ Merging to `main` must be treated as a production deploy. Render is connected to
 Do these in the Render dashboard or on yeanj.org. Cursor cannot do them.
 
 1. Open Render → `yea-website` → Settings and note whether **Auto-Deploy** is on for `main`.
-2. Confirm production config (no secret values in chat): `DJANGO_DEBUG=False`, hosts `yeanj.org` / `www.yeanj.org`, `PORTAL_BOOTSTRAP_ON_DEPLOY=True`, no `PORTAL_CLEAR_MEMBERS_ON_DEPLOY`, leftover `PORTAL_ADMIN_PASSWORD` is safe because `--if-missing` will not reset an existing admin.
+2. Confirm production config (no secret values in chat): `DJANGO_DEBUG=False`, hosts `yeanj.org` / `www.yeanj.org`, leftover `PORTAL_BOOTSTRAP_ON_DEPLOY=True` and leftover `PORTAL_ADMIN_PASSWORD` are **ignored** by routine `build.sh` (P2.1). Do not create admins, grant Django superuser flags, or seed org defaults from deploy. Initial setup is an explicit management command. no `PORTAL_CLEAR_MEMBERS_ON_DEPLOY`.
 3. Sign in at `https://www.yeanj.org/portal/admin/login/` with the existing administrator password. Confirm the dashboard opens.
 4. **Backup before merge:** Render → `yea-db` → snapshot, or `pg_dump` the External Database URL to an offline file you control.
 5. Restore that dump into a **throwaway** database (local or a throwaway Render DB — not yeanj.org). Confirm a known family, payment, enrollment application, and attendance row load.
@@ -51,9 +51,9 @@ Confirm from the public site and committed files. Do not copy passwords, databas
 | `render.yaml` web | Starter, `DJANGO_DEBUG=False`, hosts `yeanj.org` / `www.yeanj.org` |
 | `render.yaml` database | `yea-db` basic-256mb, `DATABASE_URL` from the database (value not printed) |
 | Auto-deploy | Treat a merge to `main` as a live deploy unless Auto-Deploy is confirmed off |
-| Bootstrap | `PORTAL_BOOTSTRAP_ON_DEPLOY=True` (org defaults only; `get_or_create`) |
+| Bootstrap | Leftover `PORTAL_BOOTSTRAP_ON_DEPLOY=True` is ignored by `build.sh`. Org defaults are not seeded on routine deploys. |
 | Member wipe | **Not** in `build.sh`. Command refuses yeanj.org even with `STAGING_SITE=True` |
-| Admin password env | `--if-missing` leaves existing admins unchanged |
+| Admin password env | Leftover `PORTAL_ADMIN_*` is ignored by `build.sh`. Explicit `create_portal_admin` is initial setup only. |
 | Username migrate | **Not** in `build.sh` |
 
 ## Migrations 0051 / 0052 / 0053

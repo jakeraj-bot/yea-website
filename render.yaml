@@ -22,6 +22,9 @@ services:
         value: "https://yeanj.org,https://www.yeanj.org"
       - key: PORTALS_PUBLIC
         value: "True"
+      # Historic leftover. build.sh ignores this on routine production deploys.
+      # Do not change live Render dashboard values from this PR. Initial setup is
+      # an explicit management command, not an automatic build step.
       - key: PORTAL_BOOTSTRAP_ON_DEPLOY
         value: "True"
       - key: CONTACT_EMAIL
