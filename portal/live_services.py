@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .attendance_service import format_time_display, get_unit
@@ -183,22 +184,66 @@ def support_message_to_dict(message):
     }
 
 
-def get_support_tickets_live(for_area, preview_family=None):
-    unit = get_unit()
+def parent_may_access_support_ticket(ticket, family):
+    """Parent Portal ownership: household FK, then school-scoped historical slug.
+
+    Family slugs are unique per school unit, not globally. Historical tickets
+    without a household FK are accessible only when the parent-originated slug
+    and the ticket's school site both match the signed-in family. A leftover
+    slug cannot override a verified household FK, and a matching slug at a
+    different school is not enough.
+    """
+    if not ticket or not family:
+        return False
+    if ticket.unit_id != family.unit_id:
+        return False
+    if ticket.family_id:
+        return ticket.family_id == family.pk
+    return (
+        ticket.from_area == "parent"
+        and bool(ticket.preview_family_slug)
+        and ticket.preview_family_slug == family.slug
+    )
+
+
+def parent_owned_support_tickets_qs(family):
+    if not family:
+        return SupportTicket.objects.none()
+    return (
+        SupportTicket.objects.filter(unit_id=family.unit_id)
+        .filter(
+            Q(family_id=family.pk)
+            | Q(
+                family__isnull=True,
+                from_area="parent",
+                preview_family_slug=family.slug,
+            )
+        )
+        .prefetch_related("messages__attachments")
+    )
+
+
+def get_support_tickets_live(for_area, preview_family=None, family=None, unit=None):
+    if for_area == "parent":
+        if family is None:
+            return []
+        tickets = parent_owned_support_tickets_qs(family)
+        return [support_ticket_to_dict(t) for t in tickets]
+    unit = unit or get_unit()
     if not unit:
         return []
     qs = SupportTicket.objects.filter(unit=unit).prefetch_related("messages__attachments")
     if for_area == "admin":
         tickets = qs
-    elif for_area == "parent":
-        tickets = qs.filter(from_area="parent", preview_family_slug=preview_family or "")
     else:
         tickets = qs.filter(from_area="staff")
     return [support_ticket_to_dict(t) for t in tickets]
 
 
-def get_support_ticket_live(ticket_id, for_area, preview_family=None):
-    tickets = get_support_tickets_live(for_area, preview_family)
+def get_support_ticket_live(ticket_id, for_area, preview_family=None, family=None, unit=None):
+    tickets = get_support_tickets_live(
+        for_area, preview_family, family=family, unit=unit
+    )
     if ticket_id:
         match = next((t for t in tickets if t["id"] == ticket_id), None)
         if match:
@@ -214,12 +259,11 @@ def count_support_unread_live(for_admin=False):
     return sum(getattr(t, key) for t in SupportTicket.objects.filter(unit=unit))
 
 
-def create_support_ticket_live(from_area, preview_family, data, files=None):
-    unit = get_unit()
+def create_support_ticket_live(from_area, preview_family, data, files=None, unit=None, family=None):
+    unit = unit or get_unit()
     if not unit:
         raise ValueError("Unit not configured.")
-    family = None
-    if preview_family:
+    if family is None and preview_family:
         family = PortalFamily.objects.filter(unit=unit, slug=preview_family).first()
     next_num = SupportTicket.objects.count() + 1001
     ticket = SupportTicket.objects.create(
@@ -380,8 +424,8 @@ def notify_urgent_team_message(thread, body, author, is_admin=False):
     )
 
 
-def create_message_thread_live(data, is_admin=True):
-    unit = get_unit()
+def create_message_thread_live(data, is_admin=True, unit=None):
+    unit = unit or get_unit()
     if not unit:
         raise ValueError("Unit not configured.")
     base_slug = data["subject"].lower().replace(" ", "-")[:40]

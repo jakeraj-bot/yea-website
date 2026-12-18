@@ -58,6 +58,12 @@ class ParentEmergencyContactForm(forms.Form):
 
 
 class PortalAuthenticationForm(AuthenticationForm):
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        "invalid_login": "Invalid username or password.",
+        "inactive": "Invalid username or password.",
+    }
+
     def __init__(self, *args, portal_type="parent", **kwargs):
         self.portal_type = portal_type
         super().__init__(*args, **kwargs)

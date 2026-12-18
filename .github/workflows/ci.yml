@@ -62,5 +62,11 @@ jobs:
           python-version: "3.12"
       - name: Install test dependencies
         run: pip install -r requirements.txt
+      # PostgreSQL module list is additive across open PRs.
+      # PR #167 appends portal.tests.test_p2_security_remediation.
+      # PR #166 appends portal.tests.test_financial_accuracy (and also
+      # portal.tests.test_recurring_billing_preview, already present here).
+      # When integrating, keep the union of both lists. Do not drop the
+      # security module or the financial modules.
       - name: Run AI assistant and deploy-safety tests on PostgreSQL
-        run: python manage.py test portal.tests.test_ai_assistant portal.tests.test_portal_security portal.tests.test_ai_rollback_compat portal.tests.test_billing_week_month_readonly portal.tests.test_billing_ops_readonly portal.tests.test_four_cs_agency_billing portal.tests.test_charge_descriptions_and_calendar_weeks portal.tests.test_four_cs_contract_sync portal.tests.test_ledger_description_corrections portal.tests.test_billing_plan_dispatch portal.tests.test_billing_scheduler_safeguards portal.tests.test_billing_rollback_compat portal.tests.test_recurring_billing_preview --verbosity=2 --keepdb
+        run: python manage.py test portal.tests.test_ai_assistant portal.tests.test_portal_security portal.tests.test_p2_security_remediation portal.tests.test_ai_rollback_compat portal.tests.test_billing_week_month_readonly portal.tests.test_billing_ops_readonly portal.tests.test_four_cs_agency_billing portal.tests.test_charge_descriptions_and_calendar_weeks portal.tests.test_four_cs_contract_sync portal.tests.test_ledger_description_corrections portal.tests.test_billing_plan_dispatch portal.tests.test_billing_scheduler_safeguards portal.tests.test_billing_rollback_compat portal.tests.test_recurring_billing_preview --verbosity=2 --keepdb
