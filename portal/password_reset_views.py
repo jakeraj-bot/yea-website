@@ -10,7 +10,12 @@ from django.contrib.auth.views import (
     PasswordResetView,
 )
 
-from core.spam_protection import is_rate_limited, record_attempt
+from core.spam_protection import (
+    is_rate_limited,
+    is_value_rate_limited,
+    record_attempt,
+    record_value_attempt,
+)
 
 from .forms import PortalPasswordResetForm
 
@@ -51,10 +56,16 @@ class PortalPasswordResetView(PasswordResetView):
     def form_valid(self, form):
         limit = getattr(settings, "PORTAL_PASSWORD_RESET_RATE_LIMIT", 5)
         window = getattr(settings, "PORTAL_PASSWORD_RESET_RATE_WINDOW_SECONDS", 3600)
-        if is_rate_limited(self.request, "portal-password-reset", limit, window):
+        identifier = (self.request.POST.get("email") or "").strip()
+        id_prefix = f"portal-password-reset-id:{self.portal_type}"
+        if is_rate_limited(self.request, "portal-password-reset", limit, window) or is_value_rate_limited(
+            id_prefix, identifier, limit, window
+        ):
             messages.error(self.request, "Too many password reset attempts. Please try again later.")
             return self.form_invalid(form)
         record_attempt(self.request, "portal-password-reset", window)
+        if identifier:
+            record_value_attempt(id_prefix, identifier, window)
         try:
             return super().form_valid(form)
         except Exception:
@@ -104,6 +115,20 @@ class PortalPasswordResetConfirmView(PasswordResetConfirmView):
     portal_label = "parent portal"
     login_url_name = "portal_parent_login"
     reset_complete_url_name = "portal_parent_password_reset_complete"
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.method == "POST":
+            limit = getattr(settings, "PORTAL_PASSWORD_RESET_CONFIRM_RATE_LIMIT", 10)
+            window = getattr(settings, "PORTAL_PASSWORD_RESET_RATE_WINDOW_SECONDS", 3600)
+            prefix = f"portal-password-reset-confirm:{self.portal_type}"
+            if is_rate_limited(request, prefix, limit, window):
+                messages.error(request, "Too many password reset attempts. Please try again later.")
+                from django.shortcuts import redirect
+                from django.urls import reverse
+
+                return redirect(reverse(self.login_url_name))
+            record_attempt(request, prefix, window)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

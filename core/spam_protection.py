@@ -1,5 +1,6 @@
 """Lightweight anti-spam helpers for public forms."""
 
+import hashlib
 import json
 import logging
 import time
@@ -33,6 +34,11 @@ def cache_key_for_request(request, prefix):
     return ""
 
 
+def hashed_value_key(prefix, value):
+    digest = hashlib.sha256((value or "").strip().lower().encode("utf-8")).hexdigest()[:32]
+    return f"{prefix}:{digest}"
+
+
 def is_rate_limited(request, prefix, limit, window_seconds):
     cache_key = cache_key_for_request(request, prefix)
     if not cache_key:
@@ -45,6 +51,64 @@ def record_attempt(request, prefix, window_seconds):
     if not cache_key:
         return
     cache.set(cache_key, cache.get(cache_key, 0) + 1, window_seconds)
+
+
+def is_value_rate_limited(prefix, value, limit, window_seconds):
+    if not value or limit <= 0:
+        return False
+    return cache.get(hashed_value_key(prefix, value), 0) >= limit
+
+
+def record_value_attempt(prefix, value, window_seconds):
+    if not value:
+        return
+    key = hashed_value_key(prefix, value)
+    cache.set(key, cache.get(key, 0) + 1, window_seconds)
+
+
+def clear_value_attempts(prefix, value):
+    if not value:
+        return
+    cache.delete(hashed_value_key(prefix, value))
+
+
+def login_is_locked(request, portal_type, stored_username=""):
+    """Account, username+IP, and network limits. Shared school IPs stay usable."""
+    window = getattr(settings, "PORTAL_LOGIN_RATE_WINDOW_SECONDS", 900)
+    pair_limit = getattr(settings, "PORTAL_LOGIN_RATE_LIMIT", 8)
+    account_limit = getattr(settings, "PORTAL_LOGIN_ACCOUNT_RATE_LIMIT", pair_limit)
+    ip_limit = getattr(settings, "PORTAL_LOGIN_IP_RATE_LIMIT", 40)
+    stored = (stored_username or "").strip()
+    ip = get_client_ip(request)
+    if stored and is_value_rate_limited(f"portal-login-user:{portal_type}", stored, account_limit, window):
+        return True
+    if stored and ip and is_value_rate_limited(
+        f"portal-login-pair:{portal_type}", f"{stored}|{ip}", pair_limit, window
+    ):
+        return True
+    if is_rate_limited(request, f"portal-login:{portal_type}", ip_limit, window):
+        return True
+    return False
+
+
+def record_failed_login(request, portal_type, stored_username=""):
+    window = getattr(settings, "PORTAL_LOGIN_RATE_WINDOW_SECONDS", 900)
+    stored = (stored_username or "").strip()
+    ip = get_client_ip(request)
+    if stored:
+        record_value_attempt(f"portal-login-user:{portal_type}", stored, window)
+        if ip:
+            record_value_attempt(f"portal-login-pair:{portal_type}", f"{stored}|{ip}", window)
+    record_attempt(request, f"portal-login:{portal_type}", window)
+
+
+def clear_failed_logins(request, portal_type, stored_username=""):
+    stored = (stored_username or "").strip()
+    ip = get_client_ip(request)
+    if stored:
+        clear_value_attempts(f"portal-login-user:{portal_type}", stored)
+        if ip:
+            clear_value_attempts(f"portal-login-pair:{portal_type}", f"{stored}|{ip}")
 
 
 def mark_form_started(request, session_key, *, refresh=True):

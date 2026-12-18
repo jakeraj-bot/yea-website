@@ -15,7 +15,14 @@ PREVIEW_KEY_TO_FAMILY_SLUG = {v: k for k, v in FAMILY_SLUG_TO_PREVIEW_KEY.items(
 
 
 def portal_preview_mode():
-    return getattr(settings, "PORTAL_PREVIEW_MODE", False)
+    """Design-preview auth bypass. Always false on the production site (S2)."""
+    if not getattr(settings, "PORTAL_PREVIEW_MODE", False):
+        return False
+    from .deploy_safety import live_production_site
+
+    if live_production_site():
+        return False
+    return True
 
 
 def get_parent_account(user):

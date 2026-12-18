@@ -425,6 +425,61 @@ def can_approve_enrollment_application(account, app, portal_area="staff"):
     return perms["can_approve_applications"]
 
 
+def resolve_internal_portal_area(request):
+    """Staff vs admin area from the trusted session, never from POST."""
+    if is_admin_portal_authenticated(request):
+        return "admin"
+    if is_staff_portal_authenticated(request):
+        return "staff"
+    if activate_portal_area(request, "admin"):
+        return "admin"
+    if activate_portal_area(request, "staff"):
+        return "staff"
+    return ""
+
+
+def staff_actor_label(account, area="staff"):
+    if account and getattr(account, "display_name", ""):
+        return account.display_name, (account.role or ("Admin" if area == "admin" else "Staff"))
+    if area == "admin":
+        return "YEA Support", "Admin"
+    return "Staff", "Staff"
+
+
+def staff_can_access_application(user, app):
+    """True when the application belongs to a school site the staff account can use."""
+    if not app:
+        return False
+    from enrollment.locations import applications_queryset_for_unit
+
+    for unit in staff_accessible_units(user):
+        if applications_queryset_for_unit(unit).filter(pk=app.pk).exists():
+            return True
+    return False
+
+
+def child_in_staff_balance_scope(account, child):
+    """Account Balance writes follow assigned sites, not all-units expansion."""
+    if not child:
+        return False
+    assigned_ids = set(staff_assigned_units(account).values_list("pk", flat=True))
+    if not assigned_ids:
+        return False
+    child_unit_id = getattr(child, "unit_id", None) or getattr(getattr(child, "family", None), "unit_id", None)
+    return child_unit_id in assigned_ids
+
+
+def staff_can_access_agency_profile(request, profile, area):
+    if not profile:
+        return False
+    if area == "admin":
+        return True
+    unit = resolve_staff_unit(request)
+    if not unit:
+        return False
+    return profile.unit_id == unit.pk
+
+
 def staff_login_required(view_func):
     @wraps(view_func)
     def wrapper(request, *args, **kwargs):
