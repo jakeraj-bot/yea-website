@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YEA Phase 1 — theme comparison boards</title>
+  <link rel="stylesheet" href="wireframe.css">
+  <link rel="stylesheet" href="themes.css">
+  <style>
+    .board-page { background: #e8eaed; }
+    .board-wrap { padding: 0.75rem 1rem 1.5rem; font-family: Biome, system-ui, sans-serif; }
+    .board-wrap h1 { font-size: 1.05rem; margin: 0.75rem 0 0.45rem; }
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.55rem;
+    }
+    .board-grid.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .board-cell { background: #fff; border: 1px solid #d1d5db; border-radius: 10px; overflow: hidden; }
+    .board-cell h2 { margin: 0; padding: 0.4rem 0.55rem; font-size: 0.75rem; background: #1f2937; color: #fff; }
+    .board-cell img { display: block; width: 100%; height: auto; }
+  </style>
+</head>
+<body class="board-page">
+  <div class="review-bar">
+    <strong>Theme comparison</strong>
+    <span class="synth">SYNTHETIC</span>
+    <span class="review-note">Identical layout and data · Theme 1 is the structural baseline · do not pick a replacement yet</span>
+  </div>
+  <div class="board-wrap">
+    <h1>Internal portal dashboard — current + five alternatives</h1>
+    <div class="board-grid six" id="board-dash">
+      <div class="board-cell"><h2>Current (first proposal)</h2><img src="../screenshots/current/portal-dashboard-desktop-v1.png" alt="Current dashboard"></div>
+      <div class="board-cell"><h2>1 · Refined Original</h2><img src="../screenshots/themes/t1/dashboard-desktop.png" alt="Theme 1 dashboard"></div>
+      <div class="board-cell"><h2>2 · Modern Playful</h2><img src="../screenshots/themes/t2/dashboard-desktop.png" alt="Theme 2 dashboard"></div>
+      <div class="board-cell"><h2>3 · Soft and Friendly</h2><img src="../screenshots/themes/t3/dashboard-desktop.png" alt="Theme 3 dashboard"></div>
+      <div class="board-cell"><h2>4 · Bright and Bold</h2><img src="../screenshots/themes/t4/dashboard-desktop.png" alt="Theme 4 dashboard"></div>
+      <div class="board-cell"><h2>5 · Colorful Minimalist</h2><img src="../screenshots/themes/t5/dashboard-desktop.png" alt="Theme 5 dashboard"></div>
+    </div>
+    <h1>Parent Portal dashboard</h1>
+    <div class="board-grid" id="board-parent">
+      <div class="board-cell"><h2>1 · Refined Original</h2><img src="../screenshots/themes/t1/parent-desktop.png" alt="Theme 1 parent"></div>
+      <div class="board-cell"><h2>2 · Modern Playful</h2><img src="../screenshots/themes/t2/parent-desktop.png" alt="Theme 2 parent"></div>
+      <div class="board-cell"><h2>3 · Soft and Friendly</h2><img src="../screenshots/themes/t3/parent-desktop.png" alt="Theme 3 parent"></div>
+      <div class="board-cell"><h2>4 · Bright and Bold</h2><img src="../screenshots/themes/t4/parent-desktop.png" alt="Theme 4 parent"></div>
+      <div class="board-cell"><h2>5 · Colorful Minimalist</h2><img src="../screenshots/themes/t5/parent-desktop.png" alt="Theme 5 parent"></div>
+    </div>
+    <h1>Consolidated family workspace</h1>
+    <div class="board-grid" id="board-family">
+      <div class="board-cell"><h2>1 · Refined Original</h2><img src="../screenshots/themes/t1/family-desktop.png" alt="Theme 1 family"></div>
+      <div class="board-cell"><h2>2 · Modern Playful</h2><img src="../screenshots/themes/t2/family-desktop.png" alt="Theme 2 family"></div>
+      <div class="board-cell"><h2>3 · Soft and Friendly</h2><img src="../screenshots/themes/t3/family-desktop.png" alt="Theme 3 family"></div>
+      <div class="board-cell"><h2>4 · Bright and Bold</h2><img src="../screenshots/themes/t4/family-desktop.png" alt="Theme 4 family"></div>
+      <div class="board-cell"><h2>5 · Colorful Minimalist</h2><img src="../screenshots/themes/t5/family-desktop.png" alt="Theme 5 family"></div>
+    </div>
+    <h1>Member billing workspace</h1>
+    <div class="board-grid" id="board-billing">
+      <div class="board-cell"><h2>1 · Refined Original</h2><img src="../screenshots/themes/t1/billing-desktop.png" alt="Theme 1 billing"></div>
+      <div class="board-cell"><h2>2 · Modern Playful</h2><img src="../screenshots/themes/t2/billing-desktop.png" alt="Theme 2 billing"></div>
+      <div class="board-cell"><h2>3 · Soft and Friendly</h2><img src="../screenshots/themes/t3/billing-desktop.png" alt="Theme 3 billing"></div>
+      <div class="board-cell"><h2>4 · Bright and Bold</h2><img src="../screenshots/themes/t4/billing-desktop.png" alt="Theme 4 billing"></div>
+      <div class="board-cell"><h2>5 · Colorful Minimalist</h2><img src="../screenshots/themes/t5/billing-desktop.png" alt="Theme 5 billing"></div>
+    </div>
+  </div>
+</body>
+</html>
