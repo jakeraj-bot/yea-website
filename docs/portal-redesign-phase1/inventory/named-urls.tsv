@@ -1,0 +1,253 @@
+name	path	view	decorators	access
+portal_home	/portal/	views.portal_home	require_GET	require_GET
+portal_parent_login	/portal/login/	auth_views.parent_login	require_http_methods	require_http_methods
+portal_parent_password_reset	/portal/login/password-reset/	password_reset_views.ParentPasswordResetView		public
+portal_parent_password_reset_done	/portal/login/password-reset/done/	password_reset_views.ParentPasswordResetDoneView		public
+portal_parent_password_reset_confirm	/portal/login/password-reset/confirm/<uidb64>/<token>/	password_reset_views.ParentPasswordResetConfirmView		public
+portal_parent_password_reset_complete	/portal/login/password-reset/complete/	password_reset_views.ParentPasswordResetCompleteView		public
+portal_staff_login	/portal/staff/login/	auth_views.staff_login	require_http_methods	require_http_methods
+portal_staff_password_reset	/portal/staff/login/password-reset/	password_reset_views.StaffPasswordResetView		public
+portal_staff_password_reset_done	/portal/staff/login/password-reset/done/	password_reset_views.StaffPasswordResetDoneView		public
+portal_staff_password_reset_confirm	/portal/staff/login/password-reset/confirm/<uidb64>/<token>/	password_reset_views.StaffPasswordResetConfirmView		public
+portal_staff_password_reset_complete	/portal/staff/login/password-reset/complete/	password_reset_views.StaffPasswordResetCompleteView		public
+portal_staff_logout	/portal/staff/logout/	auth_views.staff_logout	require_GET	require_GET
+portal_admin_login	/portal/admin/login/	auth_views.admin_login	require_http_methods	require_http_methods
+portal_admin_password_reset	/portal/admin/login/password-reset/	password_reset_views.AdminPasswordResetView		public
+portal_admin_password_reset_done	/portal/admin/login/password-reset/done/	password_reset_views.AdminPasswordResetDoneView		public
+portal_admin_password_reset_confirm	/portal/admin/login/password-reset/confirm/<uidb64>/<token>/	password_reset_views.AdminPasswordResetConfirmView		public
+portal_admin_password_reset_complete	/portal/admin/login/password-reset/complete/	password_reset_views.AdminPasswordResetCompleteView		public
+portal_admin_logout	/portal/admin/logout/	auth_views.admin_logout	require_GET	require_GET
+portal_ai_assistant	/portal/admin/ai-assistant/	views_ai.ai_assistant_home	admin_login_required,require_GET	admin, require_GET
+portal_ai_request_create	/portal/admin/ai-assistant/new/	views_ai.ai_request_create	admin_login_required,require_http_methods	admin, require_http_methods
+portal_ai_account_suspend	/portal/admin/ai-assistant/account/suspend/	views_ai.ai_account_suspend	approver_login_required,require_POST	admin (approver), require_POST
+portal_ai_request_detail	/portal/admin/ai-assistant/<slug:public_id>/	views_ai.ai_request_detail	admin_login_required,require_GET	admin, require_GET
+portal_ai_request_review	/portal/admin/ai-assistant/<slug:public_id>/review/	views_ai.ai_request_review	approver_login_required,require_POST	admin (approver), require_POST
+portal_ai_request_cancel	/portal/admin/ai-assistant/<slug:public_id>/cancel/	views_ai.ai_request_cancel	approver_login_required,require_POST	admin (approver), require_POST
+portal_ai_request_reverse	/portal/admin/ai-assistant/<slug:public_id>/reverse/	views_ai.ai_request_reverse	approver_login_required,require_POST	admin (approver), require_POST
+portal_staff_unit_switch	/portal/staff/unit/switch/	views.staff_unit_switch	staff_login_required,require_http_methods	staff, require_http_methods
+portal_area_switch	/portal/switch/<slug:area>/	views.portal_area_switch	require_http_methods	require_http_methods
+portal_parent_signup	/portal/signup/	auth_views.parent_signup	require_http_methods	require_http_methods
+portal_parent_logout	/portal/logout/	auth_views.parent_logout	require_GET	require_GET
+portal_parent_payment	/portal/parent/payment/	views.parent_payment	require_GET,parent_login_required	require_GET, parent
+portal_parent_payment_preview	/portal/parent/payment/preview/	views.parent_payment_preview	require_GET,parent_login_required	require_GET, parent
+portal_parent_payment_complete	/portal/parent/payment/complete/	views.parent_payment_complete	require_GET,parent_login_required	require_GET, parent
+portal_parent_payment_success	/portal/parent/payment/success/	views.parent_payment_success	require_GET,parent_login_required	require_GET, parent
+portal_parent_payment_checkout	/portal/parent/payment/checkout/	views_actions.parent_payment_checkout	require_http_methods,parent_login_required_post	require_http_methods, parent (POST)
+portal_member_stripe_webhook	/portal/stripe/webhook/	views_actions.member_stripe_webhook	csrf_exempt,require_POST	public (stripe), require_POST
+portal_parent_card_setup	/portal/parent/card/setup/	views_actions.parent_card_setup	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_profile_photo_upload	/portal/parent/profile-photo/	views_actions.parent_profile_photo_upload	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_profile_photo_remove	/portal/parent/profile-photo/remove/	views_actions.parent_profile_photo_remove	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_application_print	/portal/parent/application/print/	views.parent_application_print	require_GET,parent_login_required	require_GET, parent
+portal_parent_policies_print	/portal/parent/policies/print/	views.parent_policies_print	require_GET,parent_login_required	require_GET, parent
+portal_parent_policy_print	/portal/parent/policies/print/<slug:policy_slug>/	views.parent_policy_print	require_GET,parent_login_required	require_GET, parent
+portal_parent_application_policy_print	/portal/parent/application/policies/print/<slug:policy_slug>/	views.parent_application_policy_print	require_GET,parent_login_required	require_GET, parent
+portal_parent_receipts_print	/portal/parent/receipts/print/	views.parent_receipts_print	require_GET,parent_login_required	require_GET, parent
+portal_parent_tax_statement_print	/portal/parent/tax-statements/print/	views.parent_tax_statement_print	require_GET,parent_login_required	require_GET, parent
+portal_parent_profile_save	/portal/parent/profile/save/	views_actions.parent_profile_save	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_account_update	/portal/parent/account/update/	views_actions.parent_account_update	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_policy_sign	/portal/parent/policies/sign/	views_actions.parent_policy_sign	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_field_trip_sign	/portal/parent/field-trip/sign/	views_actions.parent_field_trip_sign	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_field_trip_pay	/portal/parent/field-trip/pay/	views_actions.parent_field_trip_pay	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_dropin_register	/portal/parent/drop-in/register/	views_actions.parent_dropin_register	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_dropin_book	/portal/parent/drop-in/book/	views_actions.parent_dropin_book	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_drop_off_book	/portal/parent/drop-off/book/	views_actions.parent_drop_off_book	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_contact	/portal/parent/contact/	views.parent_contact_submit	require_POST,parent_login_required	require_POST, parent
+portal_parent_emergency_contact_add	/portal/parent/emergency-contacts/add/	views_actions.parent_emergency_contact_add	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_emergency_contact_delete	/portal/parent/emergency-contacts/delete/	views_actions.parent_emergency_contact_delete	require_POST,parent_login_required_post	require_POST, parent (POST)
+portal_parent_set_language	/portal/parent/set-language/	views.parent_set_language	require_POST	require_POST
+portal_parent_manifest	/portal/parent/manifest.webmanifest	views.parent_web_manifest	require_GET	require_GET
+portal_parent_sw	/portal/parent/sw.js	views.parent_service_worker	require_GET	require_GET
+portal_parent_page	/portal/parent/<slug:page>/	views.parent_page	require_GET,parent_login_required	require_GET, parent
+portal_staff_pickup_report	/portal/staff/reports/pickup/	views.staff_pickup_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_member_information_report	/portal/staff/reports/member-information/	views.staff_member_information_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_attendance_grade_report	/portal/staff/reports/attendance-by-grade/	views.staff_attendance_grade_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_emergency_contact_report	/portal/staff/reports/emergency-contacts/	views.staff_emergency_contact_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_medical_report	/portal/staff/reports/medical/	views.staff_medical_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_school_bus_report	/portal/staff/reports/school-bus/	views.staff_school_bus_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_attendance_report	/portal/staff/reports/attendance/	views.staff_attendance_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_weekly_attendance_report	/portal/staff/reports/weekly-attendance/	views.staff_weekly_attendance_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_attendance_blank_daily	/portal/staff/reports/attendance-blank-daily/	views.staff_attendance_blank_daily	staff_login_required,require_GET	staff, require_GET
+portal_staff_attendance_blank_weekly	/portal/staff/reports/attendance-blank-weekly/	views.staff_attendance_blank_weekly	staff_login_required,require_GET	staff, require_GET
+portal_staff_signout_blank	/portal/staff/reports/signout-blank/	views.staff_signout_blank	staff_login_required,require_GET	staff, require_GET
+portal_staff_application_blank	/portal/staff/reports/application-blank/	views.staff_application_blank	staff_login_required,require_GET	staff, require_GET
+portal_staff_before_care_report	/portal/staff/reports/before-care/	views.staff_before_care_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_balances_export	/portal/staff/reports/balances-export/	views.staff_balances_export	staff_login_required,require_GET	staff, require_GET
+portal_staff_account_balance_report	/portal/staff/reports/account-balance/	views.staff_account_balance_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_owed_weeks_report	/portal/staff/reports/owed-weeks/	views.staff_owed_weeks_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_inactive_children_report	/portal/staff/reports/inactive-children/	views.staff_inactive_children_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_four_cs_payout_report	/portal/staff/reports/four-cs-payout/	views.staff_four_cs_payout_report	staff_login_required,require_GET	staff, require_GET
+portal_staff_owed_weeks_late_fee	/portal/staff/owed-weeks/late-fee/	views_actions.owed_weeks_late_fee	require_POST	require_POST
+portal_staff_agency_copay_export	/portal/staff/reports/agency-copay-export/	views.staff_agency_copay_export	staff_login_required,require_GET	staff, require_GET
+portal_staff_agency_action	/portal/staff/agency/action/	views_actions.staff_agency_action	require_POST,staff_login_required_post	require_POST, staff (POST)
+portal_staff_agency_member_add	/portal/staff/agency/member/add/	views.staff_agency_member_add	staff_login_required,require_http_methods	staff, require_http_methods
+portal_staff_agency_member_edit	/portal/staff/agency/member/<int:profile_id>/edit/	views.staff_agency_member_edit	staff_login_required,require_http_methods	staff, require_http_methods
+portal_admin_agency_member_add	/portal/admin/agency/member/add/	views.admin_agency_member_add	admin_login_required,require_http_methods	admin, require_http_methods
+portal_admin_agency_member_edit	/portal/admin/agency/member/<int:profile_id>/edit/	views.admin_agency_member_edit	admin_login_required,require_http_methods	admin, require_http_methods
+portal_agency_week_preview	/portal/agency/weeks/preview/	views.agency_week_preview	require_GET	require_GET
+portal_agency_week_received	/portal/agency/week/received/	views_actions.agency_week_received	require_POST	require_POST
+portal_agency_contract_dates	/portal/agency/contract/dates/	views_actions.agency_contract_dates	require_POST	require_POST
+portal_agency_contract_delete	/portal/agency/contract/delete/	views_actions.agency_contract_delete	require_POST	require_POST
+portal_staff_member_policies_print	/portal/staff/member-policies/print/	views.staff_member_policies_print	staff_login_required,require_GET	staff, require_GET
+portal_staff_incidents_print	/portal/staff/incidents/print/	views.staff_incidents_print	staff_login_required,require_GET	staff, require_GET
+portal_staff_incident_save	/portal/staff/incidents/save/	views_actions.staff_incident_save	require_POST,staff_login_required_post	require_POST, staff (POST)
+portal_staff_attendance_checkin	/portal/staff/attendance/check-in/	views.staff_attendance_checkin	require_POST,staff_or_admin_login_required_post	require_POST, staff|admin (POST)
+portal_staff_attendance_checkout	/portal/staff/attendance/check-out/	views.staff_attendance_checkout	require_POST,staff_or_admin_login_required_post	require_POST, staff|admin (POST)
+portal_staff_attendance_absent	/portal/staff/attendance/absent/	views.staff_attendance_absent	require_POST,staff_or_admin_login_required_post	require_POST, staff|admin (POST)
+portal_staff_attendance_undo_absent	/portal/staff/attendance/undo-absent/	views.staff_attendance_undo_absent	require_POST,staff_or_admin_login_required_post	require_POST, staff|admin (POST)
+portal_staff_attendance_mark	/portal/staff/attendance/mark/	views.staff_attendance_mark	require_POST,staff_or_admin_login_required_post	require_POST, staff|admin (POST)
+portal_staff_attendance_delete	/portal/staff/attendance/delete/	views.staff_attendance_delete	require_POST,_block_parent_attendance_delete,staff_or_admin_login_required_post	require_POST, staff|admin (POST)
+portal_staff_attendance_bulk_checkin	/portal/staff/attendance/bulk-check-in/	views.staff_attendance_bulk_checkin	require_POST,staff_or_admin_login_required_post	require_POST, staff|admin (POST)
+portal_staff_attendance_bulk_checkout	/portal/staff/attendance/bulk-check-out/	views.staff_attendance_bulk_checkout	require_POST,staff_or_admin_login_required_post	require_POST, staff|admin (POST)
+portal_support_ticket_create	/portal/support/create/	views_actions.support_ticket_create	require_POST	require_POST
+portal_support_ticket_reply	/portal/support/reply/	views_actions.support_ticket_reply	require_POST	require_POST
+portal_team_message_send	/portal/messages/send/	views_actions.team_message_send	require_POST	require_POST
+portal_admin_announcement_save	/portal/admin/announcement/save/	views_actions.admin_announcement_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_announcement_delete	/portal/admin/announcement/delete/	views_actions.admin_announcement_delete	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_newsletter_save	/portal/admin/newsletter/save/	views_actions.admin_newsletter_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_billing_permissions	/portal/admin/billing-permissions/save/	views_actions.admin_billing_permissions	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_program_director_billing	/portal/admin/billing-permissions/program-director/	views_actions.admin_program_director_billing_toggle	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_email_settings_save	/portal/admin/email-settings/save/	views_actions.admin_email_settings_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_staff_invite	/portal/admin/staff/invite/	views_actions.admin_staff_invite	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_admin_invite	/portal/admin/admin/invite/	views_actions.admin_admin_invite	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_bulk_billing_post	/portal/admin/member-billing/post/	views_actions.admin_bulk_billing_post	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_post_due_plan_charges	/portal/admin/member-billing/post-due/	views_actions.admin_post_due_plan_charges	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_charge_descriptions_apply	/portal/admin/charge-descriptions/apply/	views_actions.admin_charge_descriptions_apply	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_profile_change	/portal/admin/profile-change/	views_actions.admin_profile_change_action	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_unit_save	/portal/admin/unit/save/	views_actions.admin_unit_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_unit_action	/portal/admin/unit/action/	views_actions.admin_unit_action	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_program_save	/portal/admin/program/save/	views_actions.admin_program_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_program_delete	/portal/admin/program/delete/	views_actions.admin_program_delete	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_agency_save	/portal/admin/agency/save/	views_actions.admin_agency_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_scholarship_save	/portal/admin/scholarship/save/	views_actions.admin_scholarship_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_scholarship_fund_save	/portal/admin/scholarship/fund/save/	views_actions.admin_scholarship_fund_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_fee_save	/portal/admin/fee/save/	views_actions.admin_fee_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_email_template_save	/portal/admin/email-template/save/	views_actions.admin_email_template_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_payment_plan_save	/portal/admin/payment-plan/save/	views_actions.admin_payment_plan_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_payment_plan_delete	/portal/admin/payment-plan/delete/	views_actions.admin_payment_plan_delete	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_processing_fee_save	/portal/admin/processing-fee/save/	views_actions.admin_processing_fee_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_processing_fee_delete	/portal/admin/processing-fee/delete/	views_actions.admin_processing_fee_delete	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_tax_settings_save	/portal/admin/tax-settings/save/	views_actions.admin_tax_settings_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_checkin_save	/portal/admin/checkin/save/	views_actions.admin_checkin_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_program_calendar_save	/portal/admin/program-calendar/save/	views_actions.admin_program_calendar_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_program_week_save	/portal/admin/program-calendar/week/	views_actions.admin_program_week_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_program_month_save	/portal/admin/program-calendar/month/	views_actions.admin_program_month_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_account_balance_paid	/portal/admin/account-balance/paid/	views_actions.account_balance_mark_paid	staff_or_admin_login_required_post,require_POST	staff|admin (POST), require_POST
+portal_staff_account_balance_paid	/portal/staff/account-balance/paid/	views_actions.account_balance_mark_paid	staff_or_admin_login_required_post,require_POST	staff|admin (POST), require_POST
+portal_admin_staff_edit	/portal/admin/staff/edit/	views_actions.admin_staff_edit	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_staff_delete	/portal/admin/staff/delete/	views_actions.admin_staff_delete	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_parent_delete	/portal/admin/parent/delete/	views_actions.admin_parent_delete	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_staff_role_create	/portal/admin/staff/role/	views_actions.admin_staff_role_create	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_default_rule_save	/portal/admin/default-rule/save/	views_actions.admin_default_rule_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_waive_charge	/portal/admin/waive-charge/	views_actions.admin_waive_charge	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_policy_create	/portal/admin/policy/create/	views_actions.admin_policy_create	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_field_trip_save	/portal/admin/field-trip/save/	views_actions.admin_field_trip_save	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_drop_off_save	/portal/admin/drop-off/save/	views_actions.admin_drop_off_save	require_POST,admin_login_required_post	require_POST, admin (POST)
+portal_admin_drop_off_slot_save	/portal/admin/drop-off/slot/	views_actions.admin_drop_off_slot_save	require_POST,admin_login_required_post	require_POST, admin (POST)
+portal_staff_drop_off_mark_paid	/portal/staff/drop-off/mark-paid/	views_actions.staff_drop_off_mark_paid	require_POST	require_POST
+portal_admin_newsletter_delete	/portal/admin/newsletter/delete/	views_actions.admin_newsletter_delete	admin_login_required_post,require_POST	admin (POST), require_POST
+portal_admin_parent_preview_sample	/portal/admin/parent-preview/sample/	views.admin_parent_preview_sample	require_GET,admin_login_required	require_GET, admin
+portal_admin_parent_preview_sample_page	/portal/admin/parent-preview/sample/<slug:page>/	views.admin_parent_preview_sample	require_GET,admin_login_required	require_GET, admin
+portal_admin_practice_parent_open	/portal/admin/practice-parent/open/	views.admin_practice_parent_open	require_POST,admin_login_required_post	require_POST, admin (POST)
+portal_admin_practice_parent_end	/portal/admin/practice-parent/end/	views.admin_practice_parent_end	require_POST	require_POST
+portal_admin_practice_parent_toggle	/portal/admin/practice-parent/toggle/	views.admin_practice_parent_toggle	require_POST,admin_login_required_post	require_POST, admin (POST)
+portal_admin_parent_preview_end	/portal/admin/parent-preview/<slug:family_slug>/end/	views.admin_parent_preview_end	require_http_methods,admin_login_required	require_http_methods, admin
+portal_admin_parent_preview	/portal/admin/parent-preview/<slug:family_slug>/	views.admin_parent_preview	require_GET,admin_login_required	require_GET, admin
+portal_admin_parent_preview_page	/portal/admin/parent-preview/<slug:family_slug>/<slug:page>/	views.admin_parent_preview	require_GET,admin_login_required	require_GET, admin
+portal_staff_agency_billing	/portal/staff/agency/billing/<slug:family_slug>/	views.staff_agency_billing	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_plans	/portal/staff/family/<slug:family_slug>/plans/	views.staff_family_plans	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_agency	/portal/staff/family/<slug:family_slug>/agency/	views.staff_family_agency	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_applications	/portal/staff/family/<slug:family_slug>/applications/	views.staff_family_applications	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_policies	/portal/staff/family/<slug:family_slug>/policies/	views.staff_family_policies	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_policy_print	/portal/staff/family/<slug:family_slug>/policies/<slug:policy_slug>/print/	views.staff_family_policy_print	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_email	/portal/staff/family/<slug:family_slug>/email/	views.staff_family_email	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_email_send	/portal/staff/family/<slug:family_slug>/email/send/	views_actions.family_email_send	require_POST	require_POST
+portal_staff_family_member_update	/portal/staff/family/<slug:family_slug>/member/update/	views_actions.family_member_info_save	require_POST	require_POST
+portal_staff_family_child_status	/portal/staff/family/<slug:family_slug>/child-status/	views_actions.family_child_status	require_POST	require_POST
+portal_staff_family_child_unit	/portal/staff/family/<slug:family_slug>/child-unit/	views_actions.family_child_unit	require_POST	require_POST
+portal_staff_family_parent_password	/portal/staff/family/<slug:family_slug>/parent-password/	views_actions.family_parent_password_reset	require_POST	require_POST
+portal_staff_family_billing	/portal/staff/family/<slug:family_slug>/billing/	views.staff_family_billing	staff_login_required,require_GET	staff, require_GET
+portal_staff_billing_action	/portal/staff/family/<slug:family_slug>/billing/action/	views_actions.staff_billing_action	require_POST	require_POST
+portal_staff_update_child_school	/portal/staff/child/school/	views_actions.staff_update_child_school	require_POST	require_POST
+portal_staff_create_application	/portal/staff/application/create/	views_actions.staff_create_application	require_POST,staff_login_required_post	require_POST, staff (POST)
+portal_staff_family_search	/portal/staff/families/search/	views.staff_family_search	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_attendance	/portal/staff/family/<slug:family_slug>/attendance/	views.staff_family_attendance	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_pickup	/portal/staff/family/<slug:family_slug>/pickup/	views.staff_family_pickup	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_incidents	/portal/staff/family/<slug:family_slug>/incidents/	views.staff_family_incidents	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_notes	/portal/staff/family/<slug:family_slug>/notes/	views.staff_family_notes	staff_login_required,require_GET	staff, require_GET
+portal_staff_family_note_add	/portal/staff/family/<slug:family_slug>/notes/add/	views_actions.family_note_add	require_POST	require_POST
+portal_staff_family_note_delete	/portal/staff/family/<slug:family_slug>/notes/<int:note_id>/delete/	views_actions.family_note_delete	require_POST	require_POST
+portal_staff_family_detail	/portal/staff/family/<slug:family_slug>/	views.staff_family_detail	staff_login_required,require_GET	staff, require_GET
+portal_staff_review_all	/portal/staff/applications/review-all/	views.staff_review_all_applications	staff_login_required,require_GET	staff, require_GET
+portal_staff_application_review	/portal/staff/application/<slug:app_slug>/review/	views_actions.staff_application_review	require_POST,staff_login_required_post	require_POST, staff (POST)
+portal_staff_application_print	/portal/staff/application/<slug:app_slug>/print/	views.staff_application_print	staff_login_required,require_GET	staff, require_GET
+portal_staff_application_policy_print	/portal/staff/application/<slug:app_slug>/policies/<slug:policy_slug>/print/	views.staff_application_policy_print	require_GET,staff_login_required	require_GET, staff
+portal_staff_application_status	/portal/staff/application/<slug:app_slug>/status/	views_actions.application_program_status	require_POST	require_POST
+portal_staff_application_detail	/portal/staff/application/<slug:app_slug>/	views.staff_application_detail	staff_login_required,require_GET	staff, require_GET
+portal_staff_program_roster	/portal/staff/program/<slug:program_slug>/roster/	views.staff_program_roster	staff_login_required,require_GET	staff, require_GET
+portal_staff_activity_calendar	/portal/staff/activity-calendar/	calendar_views.activity_calendar	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_staff_activity_detail	/portal/staff/activity-calendar/<int:activity_id>/	calendar_views.activity_detail	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_staff_groups	/portal/staff/groups/	calendar_views.group_list	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_staff_group_print	/portal/staff/groups/<int:group_id>/print/<slug:kind>/	calendar_views.group_print	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_staff_group_detail	/portal/staff/groups/<int:group_id>/	calendar_views.group_detail	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_staff_outside_programs	/portal/staff/outside-programs/	outside_program_views.outside_program_list	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_staff_outside_programs_export	/portal/staff/outside-programs/export/	outside_program_views.outside_program_export	staff_or_admin_required,require_GET	staff|admin, require_GET
+portal_staff_outside_programs_print	/portal/staff/outside-programs/print/	outside_program_views.outside_program_print	staff_or_admin_required,require_GET	staff|admin, require_GET
+portal_staff_outside_program_save	/portal/staff/outside-programs/<int:program_id>/save/	outside_program_views.outside_program_save	staff_or_admin_required,require_POST	staff|admin, require_POST
+portal_staff_outside_program_delete	/portal/staff/outside-programs/<int:program_id>/delete/	outside_program_views.outside_program_delete	staff_or_admin_required,require_POST	staff|admin, require_POST
+portal_staff_page	/portal/staff/<slug:page>/	views.staff_page	staff_login_required,require_GET	staff, require_GET
+portal_admin_member_type_report	/portal/admin/reports/members/	views.admin_member_type_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_plans	/portal/admin/family/<slug:family_slug>/plans/	views.admin_family_plans	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_agency	/portal/admin/family/<slug:family_slug>/agency/	views.admin_family_agency	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_search	/portal/admin/families/search/	views.admin_family_search	admin_login_required,require_GET	admin, require_GET
+portal_admin_family_attendance	/portal/admin/family/<slug:family_slug>/attendance/	views.admin_family_attendance	admin_login_required,require_GET	admin, require_GET
+portal_admin_family_pickup	/portal/admin/family/<slug:family_slug>/pickup/	views.admin_family_pickup	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_incidents	/portal/admin/family/<slug:family_slug>/incidents/	views.admin_family_incidents	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_notes	/portal/admin/family/<slug:family_slug>/notes/	views.admin_family_notes	admin_login_required,require_GET	admin, require_GET
+portal_admin_family_note_add	/portal/admin/family/<slug:family_slug>/notes/add/	views_actions.family_note_add	require_POST	require_POST
+portal_admin_family_note_delete	/portal/admin/family/<slug:family_slug>/notes/<int:note_id>/delete/	views_actions.family_note_delete	require_POST	require_POST
+portal_admin_family_refund	/portal/admin/family/<slug:family_slug>/refund/	views.admin_family_refund	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_applications	/portal/admin/family/<slug:family_slug>/applications/	views.admin_family_applications	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_email	/portal/admin/family/<slug:family_slug>/email/	views.admin_family_email	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_email_send	/portal/admin/family/<slug:family_slug>/email/send/	views_actions.family_email_send	require_POST	require_POST
+portal_admin_family_member_update	/portal/admin/family/<slug:family_slug>/member/update/	views_actions.family_member_info_save	require_POST	require_POST
+portal_admin_family_child_status	/portal/admin/family/<slug:family_slug>/child-status/	views_actions.family_child_status	require_POST	require_POST
+portal_admin_family_child_unit	/portal/admin/family/<slug:family_slug>/child-unit/	views_actions.family_child_unit	require_POST	require_POST
+portal_admin_family_parent_password	/portal/admin/family/<slug:family_slug>/parent-password/	views_actions.family_parent_password_reset	require_POST	require_POST
+portal_admin_family_billing	/portal/admin/family/<slug:family_slug>/billing/	views.admin_family_billing	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_policies	/portal/admin/family/<slug:family_slug>/policies/	views.admin_family_policies	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_detail	/portal/admin/family/<slug:family_slug>/	views.admin_family_detail	require_GET,admin_login_required	require_GET, admin
+portal_admin_family_policy_print	/portal/admin/family/<slug:family_slug>/policies/<slug:policy_slug>/print/	views.admin_family_policy_print	require_GET,admin_login_required	require_GET, admin
+portal_admin_member_policies_print	/portal/admin/member-policies/print/	views.admin_member_policies_print	require_GET,admin_login_required	require_GET, admin
+portal_admin_member_ops	/portal/admin/member-ops/	views_actions.admin_member_ops	require_POST,admin_login_required_post	require_POST, admin (POST)
+portal_admin_enrollment_report	/portal/admin/reports/enrollment/	views.admin_enrollment_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_member_information_report	/portal/admin/reports/print/member-information/	views.admin_member_information_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_weekly_attendance_report	/portal/admin/reports/print/weekly-attendance/	views.admin_weekly_attendance_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_before_care_report	/portal/admin/reports/print/before-care/	views.admin_before_care_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_attendance_report	/portal/admin/reports/print/attendance/	views.admin_attendance_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_attendance_blank_daily	/portal/admin/reports/print/attendance-blank-daily/	views.admin_attendance_blank_daily	require_GET,admin_login_required	require_GET, admin
+portal_admin_attendance_blank_weekly	/portal/admin/reports/print/attendance-blank-weekly/	views.admin_attendance_blank_weekly	require_GET,admin_login_required	require_GET, admin
+portal_admin_application_blank	/portal/admin/reports/print/application-blank/	views.admin_application_blank	require_GET,admin_login_required	require_GET, admin
+portal_admin_attendance_grade_report	/portal/admin/reports/print/attendance-by-grade/	views.admin_attendance_grade_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_emergency_contact_report	/portal/admin/reports/emergency-contacts/	views.admin_emergency_contact_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_owed_weeks_report	/portal/admin/reports/print/owed-weeks/	views.admin_owed_weeks_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_four_cs_payout_report	/portal/admin/reports/print/four-cs-payout/	views.admin_four_cs_payout_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_owed_weeks_late_fee	/portal/admin/owed-weeks/late-fee/	views_actions.owed_weeks_late_fee	require_POST	require_POST
+portal_admin_financial_report	/portal/admin/reports/financial/	views.admin_financial_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_data_report	/portal/admin/reports/<slug:report_slug>/	views.admin_data_report	require_GET,admin_login_required	require_GET, admin
+portal_admin_review_all	/portal/admin/applications/review-all/	views.admin_review_all_applications	require_GET,admin_login_required	require_GET, admin
+portal_admin_application_review	/portal/admin/application/<slug:app_slug>/review/	views_actions.admin_application_review	require_POST,admin_login_required_post	require_POST, admin (POST)
+portal_admin_application_print	/portal/admin/application/<slug:app_slug>/print/	views.admin_application_print	require_GET,admin_login_required	require_GET, admin
+portal_admin_application_policy_print	/portal/admin/application/<slug:app_slug>/policies/<slug:policy_slug>/print/	views.admin_application_policy_print	require_GET,admin_login_required	require_GET, admin
+portal_admin_application_status	/portal/admin/application/<slug:app_slug>/status/	views_actions.application_program_status	require_POST	require_POST
+portal_admin_application_detail	/portal/admin/application/<slug:app_slug>/	views.admin_application_detail	require_GET,admin_login_required	require_GET, admin
+portal_admin_activity_calendar	/portal/admin/activity-calendar/	calendar_views.activity_calendar	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_admin_activity_detail	/portal/admin/activity-calendar/<int:activity_id>/	calendar_views.activity_detail	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_admin_groups	/portal/admin/groups/	calendar_views.group_list	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_admin_group_print	/portal/admin/groups/<int:group_id>/print/<slug:kind>/	calendar_views.group_print	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_admin_group_detail	/portal/admin/groups/<int:group_id>/	calendar_views.group_detail	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_admin_outside_programs	/portal/admin/outside-programs/	outside_program_views.outside_program_list	staff_or_admin_required,require_http_methods	staff|admin, require_http_methods
+portal_admin_outside_programs_export	/portal/admin/outside-programs/export/	outside_program_views.outside_program_export	staff_or_admin_required,require_GET	staff|admin, require_GET
+portal_admin_outside_programs_print	/portal/admin/outside-programs/print/	outside_program_views.outside_program_print	staff_or_admin_required,require_GET	staff|admin, require_GET
+portal_admin_outside_program_save	/portal/admin/outside-programs/<int:program_id>/save/	outside_program_views.outside_program_save	staff_or_admin_required,require_POST	staff|admin, require_POST
+portal_admin_outside_program_delete	/portal/admin/outside-programs/<int:program_id>/delete/	outside_program_views.outside_program_delete	staff_or_admin_required,require_POST	staff|admin, require_POST
+portal_admin_page	/portal/admin/<slug:page>/	views.admin_page	require_GET,admin_login_required	require_GET, admin
