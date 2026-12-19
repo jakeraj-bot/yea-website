@@ -3,7 +3,6 @@ from datetime import date, time
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
 
 from enrollment.models import EnrollmentApplication
 from portal.attendance_calendar import child_attendance_month
@@ -18,6 +17,7 @@ from portal.models import (
 )
 from portal.staff_auth import PORTAL_AUTH_SESSION_KEY
 from portal.staff_services import weekly_attendance_report_data
+from portal.tests.attendance_date_fixtures import weekday_column_index, weekday_service_date
 
 
 def _make_app(family, child, *, program="after_school", status="approved", is_active=True):
@@ -96,7 +96,7 @@ class BeforeAfterAttendanceTests(TestCase):
         _make_app(self.family, self.both, program="before_care", status="enrolled")
         _make_app(self.family, self.after_only, program="after_school", status="approved")
         _make_app(self.family, self.before_only, program="before_care", status="approved")
-        self.today = timezone.localdate()
+        self.today = weekday_service_date()
         User = get_user_model()
         self.staff_user = User.objects.create_user(username="staff:sessions", password="StaffPass123!")
         PortalStaffAccount.objects.create(
@@ -147,7 +147,7 @@ class BeforeAfterAttendanceTests(TestCase):
         )
         after_row = next(row for row in after_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
         before_row = next(row for row in before_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
-        idx = min(self.today.weekday(), 4)
+        idx = weekday_column_index(self.today)
         self.assertFalse(after_row["days"][idx])
         self.assertTrue(before_row["days"][idx])
 
@@ -169,7 +169,7 @@ class BeforeAfterAttendanceTests(TestCase):
         )
         after_row = next(row for row in after_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
         before_row = next(row for row in before_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
-        idx = min(self.today.weekday(), 4)
+        idx = weekday_column_index(self.today)
         self.assertTrue(after_row["days"][idx])
         self.assertFalse(before_row["days"][idx])
 
@@ -184,7 +184,7 @@ class BeforeAfterAttendanceTests(TestCase):
         before_sheet = weekly_attendance_report_data(
             self.unit, self.program, self.today, filters={"care": "before"}
         )
-        idx = min(self.today.weekday(), 4)
+        idx = weekday_column_index(self.today)
         all_row = next(row for row in all_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
         before_row = next(row for row in before_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
         self.assertTrue(all_row["days"][idx])
@@ -233,7 +233,7 @@ class BeforeAfterAttendanceTests(TestCase):
             self.unit, self.program, self.today, filters={"care": "before"}
         )
         all_sheet = weekly_attendance_report_data(self.unit, self.program, self.today)
-        idx = min(self.today.weekday(), 4)
+        idx = weekday_column_index(self.today)
         after_row = next(row for row in after_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
         before_row = next(row for row in before_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
         all_row = next(row for row in all_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")

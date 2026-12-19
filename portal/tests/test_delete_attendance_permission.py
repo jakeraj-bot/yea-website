@@ -3,7 +3,6 @@ from datetime import date, time
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
 
 from enrollment.models import EnrollmentApplication
 from portal.attendance_calendar import child_attendance_month
@@ -19,6 +18,7 @@ from portal.models import (
 )
 from portal.staff_auth import PORTAL_AUTH_SESSION_KEY, can_delete_attendance
 from portal.staff_services import weekly_attendance_report_data
+from portal.tests.attendance_date_fixtures import weekday_column_index, weekday_service_date
 
 
 def _make_app(family, child, *, program="after_school"):
@@ -92,7 +92,7 @@ class DeleteAttendancePermissionTests(TestCase):
         )
         _make_app(self.family, self.child, program="after_school")
         _make_app(self.family, self.child, program="before_care")
-        self.today = timezone.localdate()
+        self.today = weekday_service_date()
 
         self.admin = User.objects.create_user(
             username="staff:yeaadmin", password="AdminPass123", is_staff=True, is_superuser=True
@@ -293,7 +293,7 @@ class DeleteAttendancePermissionTests(TestCase):
         )
         after_row = next(row for row in after_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
         before_row = next(row for row in before_sheet["weekly_rows"] if row["child"] == "Sam Jacobs")
-        idx = min(self.today.weekday(), 4)
+        idx = weekday_column_index(self.today)
         self.assertTrue(after_row["days"][idx])
         self.assertFalse(before_row["days"][idx])
 

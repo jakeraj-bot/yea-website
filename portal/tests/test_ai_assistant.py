@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.utils import OperationalError
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -800,35 +800,91 @@ class AIAssistantConcurrencyTests(TransactionTestCase):
         self.assertEqual(self.family.primary_contact, "Parent Two")
 
     def test_simultaneous_submit_respects_open_idempotency(self):
+        key = "concurrent-task-1"
+        open_statuses = [
+            PortalAIRequest.STATUS_DRAFT,
+            PortalAIRequest.STATUS_PENDING,
+            PortalAIRequest.STATUS_APPROVED,
+            PortalAIRequest.STATUS_MANUAL,
+        ]
+
+        def _existing_open():
+            return (
+                PortalAIRequest.objects.filter(
+                    submitted_by=self.ai_user,
+                    idempotency_key=key,
+                    status__in=open_statuses,
+                )
+                .order_by("pk")
+                .first()
+            )
+
         def submit():
             last = None
             try:
+                if connection.vendor == "sqlite":
+                    with connection.cursor() as cursor:
+                        cursor.execute("PRAGMA busy_timeout = 20000")
                 for _attempt in range(8):
                     try:
                         return submit_ai_request(
                             self.ai_user,
                             category=PortalAIRequest.CATEGORY_TASK,
                             proposed_action="Same concurrent task",
-                            idempotency_key="concurrent-task-1",
+                            idempotency_key=key,
                         )
                     except OperationalError as exc:
                         last = exc
+                        try:
+                            connection.rollback()
+                        except Exception:
+                            pass
+                        _close_thread_connections()
                         time.sleep(0.05)
                     except Exception as exc:
                         return exc
+                try:
+                    existing = _existing_open()
+                except OperationalError:
+                    existing = None
+                if existing is not None:
+                    return existing, False
                 return last
             finally:
                 _close_thread_connections()
 
         outcomes = self._run_threads(submit)
-        rows = [item[0] for item in outcomes if isinstance(item, tuple)]
-        self.assertTrue(rows)
-        ids = {item.pk for item in rows}
-        self.assertEqual(len(ids), 1)
+        committed = list(PortalAIRequest.objects.filter(idempotency_key=key).order_by("pk"))
+        outcome_repr = []
+        created_rows = []
+        reused_rows = []
+        errors = []
+        for item in outcomes:
+            if isinstance(item, tuple) and len(item) == 2 and hasattr(item[0], "pk"):
+                row, was_created = item
+                outcome_repr.append(f"tuple created={was_created} pk={row.pk} public_id={row.public_id}")
+                (created_rows if was_created else reused_rows).append(row)
+            else:
+                errors.append(item)
+                outcome_repr.append(repr(item))
+
         self.assertEqual(
-            PortalAIRequest.objects.filter(idempotency_key="concurrent-task-1").count(),
+            len(committed),
             1,
+            msg=(
+                "committed="
+                f"{[(row.pk, row.public_id, row.status) for row in committed]} "
+                f"outcomes={outcome_repr}"
+            ),
         )
+        self.assertEqual(errors, [], msg=f"worker errors={outcome_repr}")
+        self.assertEqual(len(created_rows), 1, msg=f"outcomes={outcome_repr}")
+        self.assertEqual(len(created_rows) + len(reused_rows), 2, msg=f"outcomes={outcome_repr}")
+        ids = {row.pk for row in created_rows + reused_rows}
+        self.assertEqual(ids, {committed[0].pk}, msg=f"outcomes={outcome_repr}")
+        self.assertEqual({row.public_id for row in created_rows + reused_rows}, {committed[0].public_id})
+        self.assertEqual(committed[0].status, PortalAIRequest.STATUS_PENDING)
+        self.assertEqual(committed[0].submitted_by_id, self.ai_user.pk)
 
     def test_stale_check_sees_locked_family_row(self):
         row, _ = submit_ai_request(
