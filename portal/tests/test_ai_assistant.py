@@ -1,17 +1,20 @@
+import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from queue import Queue
+from threading import Barrier, Event
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.utils import OperationalError
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from portal.ai_assistant import (
     ROLE_AI_ASSISTANT,
+    _is_sqlite_transient_lock,
     can_approve_ai_requests,
     decide_ai_request,
     is_ai_assistant_user,
@@ -337,6 +340,141 @@ class AIAssistantTests(TestCase):
         self.assertTrue(created)
         self.assertFalse(created_again)
         self.assertEqual(first.pk, second.pk)
+
+    def test_existing_approved_request_is_reused(self):
+        first, created = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="Approved task",
+            idempotency_key="approved-1",
+        )
+        self.assertTrue(created)
+        first.status = PortalAIRequest.STATUS_APPROVED
+        first.save(update_fields=["status"])
+        second, created_again = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="Approved task again",
+            idempotency_key="approved-1",
+        )
+        self.assertFalse(created_again)
+        self.assertEqual(first.pk, second.pk)
+        self.assertEqual(second.status, PortalAIRequest.STATUS_APPROVED)
+        self.assertEqual(
+            PortalAIRequest.objects.filter(submitted_by=self.ai_user, idempotency_key="approved-1").count(),
+            1,
+        )
+
+    def test_closed_request_allows_new_row_for_same_key(self):
+        for status in (
+            PortalAIRequest.STATUS_EXECUTED,
+            PortalAIRequest.STATUS_CANCELLED,
+            PortalAIRequest.STATUS_REJECTED,
+        ):
+            key = f"closed-{status}"
+            first, created = submit_ai_request(
+                self.ai_user,
+                category=PortalAIRequest.CATEGORY_TASK,
+                proposed_action=f"Closed {status}",
+                idempotency_key=key,
+            )
+            self.assertTrue(created)
+            first.status = status
+            first.save(update_fields=["status"])
+            second, created_again = submit_ai_request(
+                self.ai_user,
+                category=PortalAIRequest.CATEGORY_TASK,
+                proposed_action=f"Closed {status} retry",
+                idempotency_key=key,
+            )
+            self.assertTrue(created_again)
+            self.assertNotEqual(first.pk, second.pk)
+            self.assertEqual(second.status, PortalAIRequest.STATUS_PENDING)
+
+    def test_distinct_keys_create_separate_requests(self):
+        first, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="First key",
+            idempotency_key="key-one",
+        )
+        second, created = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="Second key",
+            idempotency_key="key-two",
+        )
+        self.assertTrue(created)
+        self.assertNotEqual(first.pk, second.pk)
+        self.assertEqual(
+            PortalAIRequest.objects.filter(submitted_by=self.ai_user, idempotency_key__in=["key-one", "key-two"]).count(),
+            2,
+        )
+
+    def test_same_key_is_scoped_to_submitter(self):
+        User = get_user_model()
+        other_user = User.objects.create_user(
+            username="admin:yea-ai-b",
+            password=AI_PASSWORD,
+            first_name="YEA",
+            last_name="Assistant B",
+        )
+        PortalStaffAccount.objects.create(
+            user=other_user,
+            unit=self.unit,
+            display_name="YEA Assistant B",
+            role=ROLE_AI_ASSISTANT,
+            all_units_access=True,
+            is_active=True,
+            is_ai_account=True,
+        )
+        first, _ = submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="Shared key for A",
+            idempotency_key="shared-key",
+        )
+        second, created = submit_ai_request(
+            other_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="Shared key for B",
+            idempotency_key="shared-key",
+        )
+        self.assertTrue(created)
+        self.assertNotEqual(first.pk, second.pk)
+        self.assertEqual(first.submitted_by_id, self.ai_user.pk)
+        self.assertEqual(second.submitted_by_id, other_user.pk)
+
+    def test_non_ai_user_cannot_submit_even_with_matching_key(self):
+        submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="AI owned",
+            idempotency_key="guarded-key",
+        )
+        with self.assertRaises(ValueError):
+            submit_ai_request(
+                self.admin_user,
+                category=PortalAIRequest.CATEGORY_TASK,
+                proposed_action="Admin should not submit",
+                idempotency_key="guarded-key",
+            )
+        self.assertEqual(
+            PortalAIRequest.objects.filter(idempotency_key="guarded-key").count(),
+            1,
+        )
+
+    def test_prohibited_categories_remain_blocked(self):
+        before = PortalAIRequest.objects.count()
+        for category in ("payment", "refund", "permission", "security"):
+            with self.assertRaises(ValueError):
+                submit_ai_request(
+                    self.ai_user,
+                    category=category,
+                    proposed_action="Should be blocked",
+                    idempotency_key=f"blocked-{category}",
+                )
+        self.assertEqual(PortalAIRequest.objects.count(), before)
 
     def test_communication_rejects_invalid_recipients(self):
         with self.assertRaises(ValueError):
@@ -758,7 +896,8 @@ class AIAssistantConcurrencyTests(TransactionTestCase):
     def _run_threads(self, worker, count=2):
         try:
             with ThreadPoolExecutor(max_workers=count) as pool:
-                return list(pool.map(lambda _: worker(), range(count)))
+                futures = [pool.submit(worker) for _ in range(count)]
+                return [item.result(timeout=15) for item in futures]
         finally:
             _close_thread_connections()
 
@@ -800,34 +939,94 @@ class AIAssistantConcurrencyTests(TransactionTestCase):
         self.assertEqual(self.family.primary_contact, "Parent Two")
 
     def test_simultaneous_submit_respects_open_idempotency(self):
+        key = "concurrent-task-1"
+        barrier = Barrier(2, timeout=5)
+
         def submit():
-            last = None
             try:
-                for _attempt in range(8):
-                    try:
-                        return submit_ai_request(
-                            self.ai_user,
-                            category=PortalAIRequest.CATEGORY_TASK,
-                            proposed_action="Same concurrent task",
-                            idempotency_key="concurrent-task-1",
-                        )
-                    except OperationalError as exc:
-                        last = exc
-                        time.sleep(0.05)
-                    except Exception as exc:
-                        return exc
-                return last
+                barrier.wait(timeout=5)
+                return submit_ai_request(
+                    self.ai_user,
+                    category=PortalAIRequest.CATEGORY_TASK,
+                    proposed_action="Same concurrent task",
+                    idempotency_key=key,
+                )
+            except Exception as exc:
+                return exc
             finally:
                 _close_thread_connections()
 
         outcomes = self._run_threads(submit)
-        rows = [item[0] for item in outcomes if isinstance(item, tuple)]
-        self.assertTrue(rows)
-        ids = {item.pk for item in rows}
-        self.assertEqual(len(ids), 1)
+        committed = list(
+            PortalAIRequest.objects.filter(
+                submitted_by=self.ai_user,
+                idempotency_key=key,
+            ).order_by("pk")
+        )
+        outcome_repr = []
+        created_rows = []
+        reused_rows = []
+        errors = []
+        for item in outcomes:
+            if isinstance(item, tuple) and len(item) == 2 and hasattr(item[0], "pk"):
+                row, was_created = item
+                outcome_repr.append(f"tuple created={was_created} pk={row.pk} public_id={row.public_id}")
+                (created_rows if was_created else reused_rows).append(row)
+            else:
+                errors.append(item)
+                outcome_repr.append(repr(item))
+
         self.assertEqual(
-            PortalAIRequest.objects.filter(idempotency_key="concurrent-task-1").count(),
+            len(committed),
             1,
+            msg=(
+                "committed="
+                f"{[(row.pk, row.public_id, row.status) for row in committed]} "
+                f"outcomes={outcome_repr}"
+            ),
+        )
+        self.assertEqual(errors, [], msg=f"worker errors={outcome_repr}")
+        self.assertEqual(len(created_rows), 1, msg=f"outcomes={outcome_repr}")
+        self.assertEqual(len(reused_rows), 1, msg=f"outcomes={outcome_repr}")
+        ids = {row.pk for row in created_rows + reused_rows}
+        self.assertEqual(ids, {committed[0].pk}, msg=f"outcomes={outcome_repr}")
+        self.assertEqual({row.public_id for row in created_rows + reused_rows}, {committed[0].public_id})
+        self.assertEqual(committed[0].status, PortalAIRequest.STATUS_PENDING)
+        self.assertEqual(committed[0].submitted_by_id, self.ai_user.pk)
+
+    def test_simultaneous_distinct_keys_create_two_requests(self):
+        barrier = Barrier(2, timeout=5)
+        keys = Queue()
+        keys.put("distinct-a")
+        keys.put("distinct-b")
+
+        def submit():
+            try:
+                key = keys.get()
+                barrier.wait(timeout=5)
+                return submit_ai_request(
+                    self.ai_user,
+                    category=PortalAIRequest.CATEGORY_TASK,
+                    proposed_action="Distinct concurrent task",
+                    idempotency_key=key,
+                )
+            except Exception as exc:
+                return exc
+            finally:
+                _close_thread_connections()
+
+        outcomes = self._run_threads(submit)
+        errors = [item for item in outcomes if not (isinstance(item, tuple) and len(item) == 2)]
+        created = [item[0] for item in outcomes if isinstance(item, tuple) and item[1] is True]
+        self.assertEqual(errors, [], msg=f"outcomes={outcomes}")
+        self.assertEqual(len(created), 2, msg=f"outcomes={outcomes}")
+        self.assertEqual({row.idempotency_key for row in created}, {"distinct-a", "distinct-b"})
+        self.assertEqual(
+            PortalAIRequest.objects.filter(
+                submitted_by=self.ai_user,
+                idempotency_key__in=["distinct-a", "distinct-b"],
+            ).count(),
+            2,
         )
 
     def test_stale_check_sees_locked_family_row(self):
@@ -876,3 +1075,190 @@ class AIAssistantConcurrencyTests(TransactionTestCase):
         self.assertTrue(row.stale or isinstance(approved, Exception))
         self.assertNotEqual(row.status, PortalAIRequest.STATUS_EXECUTED)
         self.assertNotEqual(self.family.primary_contact, "Parent Two")
+
+
+def _sqlite_lock_error(code, message):
+    inner = sqlite3.OperationalError(message)
+    inner.sqlite_errorcode = code
+    wrapped = OperationalError(message)
+    wrapped.__cause__ = inner
+    wrapped.sqlite_errorcode = code
+    return wrapped
+
+
+class AISubmitLockRecoveryTests(TransactionTestCase):
+    """SQLite lock recovery for submit_ai_request; PostgreSQL must keep raising."""
+
+    def tearDown(self):
+        _close_thread_connections()
+        super().tearDown()
+
+    def setUp(self):
+        User = get_user_model()
+        self.unit = PortalUnit.objects.create(slug="school-18", name="School 18", is_active=True)
+        self.admin_user = User.objects.create_user(
+            username="admin:yeaadmin",
+            password="AdminPass123456",
+            first_name="Jakera",
+            last_name="Jacobs",
+        )
+        PortalStaffAccount.objects.create(
+            user=self.admin_user,
+            unit=self.unit,
+            display_name="Jakera Jacobs",
+            role="Portal admin",
+            all_units_access=True,
+            is_active=True,
+        )
+        _create_ai_assistant()
+        self.ai_user = get_user_model().objects.get(username="admin:yea-ai")
+
+    def _submit(self, key):
+        return submit_ai_request(
+            self.ai_user,
+            category=PortalAIRequest.CATEGORY_TASK,
+            proposed_action="Lock recovery task",
+            idempotency_key=key,
+        )
+
+    def test_lock_classifier_uses_sqlite_codes_not_unrelated_errors(self):
+        busy = _sqlite_lock_error(5, "database is locked")
+        locked = _sqlite_lock_error(262, "database table is locked")
+        io_error = OperationalError("disk I/O error")
+        missing = OperationalError("no such table: portal_portalairequest")
+        cantopen = OperationalError("unable to open database file")
+        if connection.vendor == "sqlite":
+            self.assertTrue(_is_sqlite_transient_lock(busy))
+            self.assertTrue(_is_sqlite_transient_lock(locked))
+            self.assertFalse(_is_sqlite_transient_lock(io_error))
+            self.assertFalse(_is_sqlite_transient_lock(missing))
+            self.assertFalse(_is_sqlite_transient_lock(cantopen))
+        else:
+            self.assertFalse(_is_sqlite_transient_lock(busy))
+            self.assertFalse(_is_sqlite_transient_lock(locked))
+            self.assertFalse(_is_sqlite_transient_lock(io_error))
+
+    def test_transient_sqlite_lock_recovers_by_creating_once(self):
+        original = PortalAIRequest.objects.create
+        state = {"calls": 0}
+
+        def wrapped(**kwargs):
+            state["calls"] += 1
+            if state["calls"] == 1:
+                raise _sqlite_lock_error(5, "database is locked")
+            return original(**kwargs)
+
+        with patch.object(PortalAIRequest.objects, "create", wrapped):
+            with patch("portal.ai_assistant.time.sleep"):
+                if connection.vendor != "sqlite":
+                    with self.assertRaises(OperationalError):
+                        self._submit("lock-create-1")
+                    self.assertEqual(PortalAIRequest.objects.filter(idempotency_key="lock-create-1").count(), 0)
+                    return
+                row, created = self._submit("lock-create-1")
+        self.assertTrue(created)
+        self.assertEqual(row.idempotency_key, "lock-create-1")
+        self.assertEqual(state["calls"], 2)
+        self.assertEqual(PortalAIRequest.objects.filter(idempotency_key="lock-create-1").count(), 1)
+
+    def test_transient_sqlite_lock_reuses_existing_open_request(self):
+        first, created = self._submit("lock-reuse-1")
+        self.assertTrue(created)
+        from portal.ai_assistant import _matching_open_ai_request as real_match
+
+        state = {"locked_calls": 0}
+
+        def wrapped(user, key, *, lock=False):
+            if lock:
+                state["locked_calls"] += 1
+                if state["locked_calls"] == 1:
+                    raise _sqlite_lock_error(262, "database table is locked")
+            return real_match(user, key, lock=lock)
+
+        with patch("portal.ai_assistant._matching_open_ai_request", wrapped):
+            with patch("portal.ai_assistant.time.sleep"):
+                if connection.vendor != "sqlite":
+                    with self.assertRaises(OperationalError):
+                        self._submit("lock-reuse-1")
+                    self.assertEqual(
+                        PortalAIRequest.objects.filter(idempotency_key="lock-reuse-1").count(),
+                        1,
+                    )
+                    return
+                row, created_again = self._submit("lock-reuse-1")
+        self.assertFalse(created_again)
+        self.assertEqual(row.pk, first.pk)
+        self.assertEqual(row.public_id, first.public_id)
+        self.assertGreaterEqual(state["locked_calls"], 1)
+        self.assertEqual(PortalAIRequest.objects.filter(idempotency_key="lock-reuse-1").count(), 1)
+
+    def test_exhausted_sqlite_lock_retries_return_explicit_failure(self):
+        def always_locked(**kwargs):
+            raise _sqlite_lock_error(5, "database is locked")
+
+        with patch.object(PortalAIRequest.objects, "create", always_locked):
+            with patch("portal.ai_assistant.time.sleep") as slept:
+                if connection.vendor != "sqlite":
+                    with self.assertRaises(OperationalError):
+                        self._submit("lock-exhausted")
+                    self.assertFalse(slept.called)
+                    return
+                with self.assertRaises(ValueError) as ctx:
+                    self._submit("lock-exhausted")
+        self.assertIn("database lock", str(ctx.exception).lower())
+        self.assertTrue(slept.called)
+        self.assertEqual(PortalAIRequest.objects.filter(idempotency_key="lock-exhausted").count(), 0)
+
+    def test_unrelated_operational_error_is_not_recovered(self):
+        state = {"calls": 0}
+
+        def boom(**kwargs):
+            state["calls"] += 1
+            raise OperationalError("no such table: portal_portalairequest")
+
+        with patch.object(PortalAIRequest.objects, "create", boom):
+            with patch("portal.ai_assistant.time.sleep") as slept:
+                with self.assertRaises(OperationalError):
+                    self._submit("unrelated-error")
+        self.assertEqual(state["calls"], 1)
+        self.assertFalse(slept.called)
+        self.assertEqual(PortalAIRequest.objects.filter(idempotency_key="unrelated-error").count(), 0)
+
+    def test_outer_transaction_does_not_retry_sqlite_lock(self):
+        state = {"calls": 0}
+
+        def boom(**kwargs):
+            state["calls"] += 1
+            raise _sqlite_lock_error(6, "database table is locked")
+
+        with patch.object(PortalAIRequest.objects, "create", boom):
+            with patch("portal.ai_assistant.time.sleep") as slept:
+                with transaction.atomic():
+                    with self.assertRaises(OperationalError):
+                        self._submit("outer-atomic")
+        self.assertEqual(state["calls"], 1)
+        self.assertFalse(slept.called)
+        self.assertEqual(PortalAIRequest.objects.filter(idempotency_key="outer-atomic").count(), 0)
+
+    def test_failed_lock_attempt_rolls_back_without_partial_row(self):
+        original = PortalAIRequest.objects.create
+        state = {"calls": 0}
+
+        def wrapped(**kwargs):
+            state["calls"] += 1
+            if state["calls"] == 1:
+                original(**kwargs)
+                raise _sqlite_lock_error(5, "database is locked")
+            return original(**kwargs)
+
+        with patch.object(PortalAIRequest.objects, "create", wrapped):
+            with patch("portal.ai_assistant.time.sleep"):
+                if connection.vendor != "sqlite":
+                    with self.assertRaises(OperationalError):
+                        self._submit("rollback-lock")
+                    self.assertEqual(PortalAIRequest.objects.filter(idempotency_key="rollback-lock").count(), 0)
+                    return
+                row, created = self._submit("rollback-lock")
+        self.assertTrue(created)
+        self.assertEqual(PortalAIRequest.objects.filter(idempotency_key="rollback-lock").count(), 1)
+        self.assertEqual(row.submitted_by_id, self.ai_user.pk)

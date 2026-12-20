@@ -3,7 +3,6 @@ from datetime import time
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
 
 from portal.models import (
     AttendanceRecord,
@@ -15,6 +14,7 @@ from portal.models import (
 )
 from portal.staff_auth import PORTAL_AUTH_SESSION_KEY
 from portal.staff_services import resolve_weekly_attendance_unit, weekly_attendance_report_data
+from portal.tests.attendance_date_fixtures import weekday_column_index, weekday_service_date
 
 
 class WeeklyAttendanceGradeFilterTests(TestCase):
@@ -58,7 +58,7 @@ class WeeklyAttendanceGradeFilterTests(TestCase):
             school="Riverside School",
             is_active=True,
         )
-        today = timezone.localdate()
+        today = weekday_service_date()
         self.today = today
         AttendanceRecord.objects.create(
             child=self.fourth,
@@ -433,7 +433,7 @@ class WeeklyAttendanceGradeFilterTests(TestCase):
         self.assertIn('value="school-18" selected', default_header.content.decode())
 
     def _today_column(self):
-        return min(self.today.weekday(), 4)
+        return weekday_column_index(self.today)
 
     def test_daily_kid_totals_count_present_on_the_filtered_sheet(self):
         idx = self._today_column()

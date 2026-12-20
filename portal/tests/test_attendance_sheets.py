@@ -4,7 +4,6 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
-from django.utils import timezone
 
 from portal.models import (
     AttendanceRecord,
@@ -16,6 +15,7 @@ from portal.models import (
 )
 from portal.staff_auth import PORTAL_AUTH_SESSION_KEY
 from portal.staff_services import daily_attendance_report_data, weekly_attendance_report_data
+from portal.tests.attendance_date_fixtures import weekday_service_date
 
 
 class AttendanceSheetFilterTests(TestCase):
@@ -47,7 +47,7 @@ class AttendanceSheetFilterTests(TestCase):
         self.nia = PortalChild.objects.create(
             family=family_26, name="Nia Lee", grade="4th", school="Riverside School", is_active=True
         )
-        self.today = timezone.localdate()
+        self.today = weekday_service_date()
         AttendanceRecord.objects.create(
             child=self.jordan,
             program=self.program_18,

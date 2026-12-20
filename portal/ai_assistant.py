@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
+import threading
+import time
+from contextlib import nullcontext
 from functools import wraps
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, connection, transaction
 from django.http import HttpResponseForbidden
 from django.utils import timezone
 
@@ -486,6 +490,69 @@ def parse_communication(ai_request):
     return cleaned, subject, body
 
 
+_OPEN_AI_REQUEST_STATUSES = (
+    PortalAIRequest.STATUS_DRAFT,
+    PortalAIRequest.STATUS_PENDING,
+    PortalAIRequest.STATUS_APPROVED,
+    PortalAIRequest.STATUS_MANUAL,
+)
+_SQLITE_BUSY = 5
+_SQLITE_LOCKED = 6
+_SQLITE_LOCK_PRIMARY_CODES = {_SQLITE_BUSY, _SQLITE_LOCKED}
+_SQLITE_LOCK_MESSAGES = ("database is locked", "database table is locked")
+_SUBMIT_AI_REQUEST_ATTEMPTS = 8
+_SQLITE_SUBMIT_LOCK = threading.Lock()
+
+
+def _sqlite_write_guard():
+    if connection.vendor == "sqlite":
+        return _SQLITE_SUBMIT_LOCK
+    return nullcontext()
+
+
+def _exception_chain(exc):
+    seen = set()
+    current = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        current = getattr(current, "__cause__", None) or getattr(current, "__context__", None)
+
+
+def _is_sqlite_transient_lock(exc):
+    """True only for SQLite busy/locked table conditions, never other OperationalError."""
+    if connection.vendor != "sqlite":
+        return False
+    for item in _exception_chain(exc):
+        code = getattr(item, "sqlite_errorcode", None)
+        if code is not None:
+            return (int(code) & 255) in _SQLITE_LOCK_PRIMARY_CODES
+    message = " ".join(str(item).lower() for item in _exception_chain(exc))
+    return any(fragment in message for fragment in _SQLITE_LOCK_MESSAGES)
+
+
+def _matching_open_ai_request(user, key, *, lock=False):
+    if not key:
+        return None
+    queryset = PortalAIRequest.objects.filter(
+        submitted_by=user,
+        idempotency_key=key,
+        status__in=_OPEN_AI_REQUEST_STATUSES,
+    ).order_by("pk")
+    if lock:
+        queryset = queryset.select_for_update()
+    return queryset.first()
+
+
+def _lookup_open_after_conflict(user, key):
+    try:
+        return _matching_open_ai_request(user, key)
+    except OperationalError as exc:
+        if not _is_sqlite_transient_lock(exc):
+            raise
+        return None
+
+
 def submit_ai_request(
     user,
     *,
@@ -523,46 +590,52 @@ def submit_ai_request(
             )
         )
     last_error = None
-    for _attempt in range(8):
+    last_lock_error = None
+    for attempt in range(_SUBMIT_AI_REQUEST_ATTEMPTS):
         try:
-            with transaction.atomic():
-                if key:
-                    existing = (
-                        PortalAIRequest.objects.select_for_update()
-                        .filter(
-                            submitted_by=user,
-                            idempotency_key=key,
-                            status__in=[
-                                PortalAIRequest.STATUS_DRAFT,
-                                PortalAIRequest.STATUS_PENDING,
-                                PortalAIRequest.STATUS_APPROVED,
-                                PortalAIRequest.STATUS_MANUAL,
-                            ],
-                        )
-                        .first()
+            with _sqlite_write_guard():
+                with transaction.atomic():
+                    if key:
+                        existing = _matching_open_ai_request(user, key, lock=True)
+                        if existing:
+                            return existing, False
+                    row = PortalAIRequest.objects.create(
+                        public_id=next_public_id(),
+                        category=category,
+                        status=status or PortalAIRequest.STATUS_PENDING,
+                        proposed_action=action_text,
+                        object_type=_clean_text(object_type, 64),
+                        object_id=_clean_text(object_id, 64),
+                        object_label=redact_text(_clean_text(object_label, 255))[:255],
+                        original_payload=original,
+                        proposed_payload=proposed,
+                        reason=reason_text,
+                        impact_note=impact_text,
+                        snapshot_hash=snapshot_hash(original),
+                        idempotency_key=key,
+                        submitted_by=user,
                     )
-                    if existing:
-                        return existing, False
-                row = PortalAIRequest.objects.create(
-                    public_id=next_public_id(),
-                    category=category,
-                    status=status or PortalAIRequest.STATUS_PENDING,
-                    proposed_action=action_text,
-                    object_type=_clean_text(object_type, 64),
-                    object_id=_clean_text(object_id, 64),
-                    object_label=redact_text(_clean_text(object_label, 255))[:255],
-                    original_payload=original,
-                    proposed_payload=proposed,
-                    reason=reason_text,
-                    impact_note=impact_text,
-                    snapshot_hash=snapshot_hash(original),
-                    idempotency_key=key,
-                    submitted_by=user,
-                )
-                return row, True
+                    return row, True
         except IntegrityError as exc:
             last_error = exc
+            existing = _lookup_open_after_conflict(user, key)
+            if existing:
+                return existing, False
             continue
+        except OperationalError as exc:
+            if not _is_sqlite_transient_lock(exc):
+                raise
+            if connection.in_atomic_block:
+                raise
+            last_lock_error = exc
+            existing = _lookup_open_after_conflict(user, key)
+            if existing:
+                return existing, False
+            connection.close()
+            time.sleep(min(0.02 * (2**attempt), 0.25) + random.random() * 0.05)
+            continue
+    if last_lock_error is not None and last_error is None:
+        raise ValueError("Could not record that request after a database lock.") from last_lock_error
     raise ValueError("Could not record that request uniquely.") from last_error
 
 
